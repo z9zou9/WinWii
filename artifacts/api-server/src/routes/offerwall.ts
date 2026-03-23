@@ -388,17 +388,16 @@ router.get("/postback/adtowall", async (req: Request, res: Response) => {
 });
 
 router.get("/postback/zadfly", async (req: Request, res: Response) => {
-  const {
-    user_id,
-    payout,
-    txid,
-    offer_name,
-    offer_id,
-    status,
-    user_ip,
-    country,
-    device,
-  } = req.query as Record<string, string>;
+  const raw = req.query as Record<string, string>;
+  const user_id = raw.user_id;
+  const payout = raw.payout;
+  const txid = raw.TXID || raw.txid;
+  const offer_name = raw.offer_name;
+  const offer_id = raw.offer_id;
+  const status = raw.status;
+  const user_ip = raw.user_ip;
+  const country = raw.country;
+  const device = raw.device;
 
   if (!user_id || !txid || !payout) {
     res.status(400).json({ success: false, message: "Missing required parameters" });
