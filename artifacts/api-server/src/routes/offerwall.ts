@@ -6,6 +6,10 @@ import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
+function p(raw: Record<string, string>, key: string): string | undefined {
+  return raw[key] || raw[key.toUpperCase()] || raw[key.toLowerCase()] || undefined;
+}
+
 router.get("/offerwall/status", (_req: Request, res: Response) => {
   res.json({
     flexwall: !!process.env.FLEXWALL_API_KEY,
@@ -87,14 +91,13 @@ router.get("/offerwall/flexwall-url", (req: Request, res: Response) => {
 router.get("/postback/flexwall", async (req: Request, res: Response) => {
   const apiKey = process.env.FLEXWALL_API_KEY;
 
-  const {
-    user_id,
-    payout,
-    offer_name,
-    TXID,
-    amount,
-    user_ip,
-  } = req.query as Record<string, string>;
+  const raw = req.query as Record<string, string>;
+  const user_id = p(raw, "user_id");
+  const payout = p(raw, "payout");
+  const offer_name = p(raw, "offer_name");
+  const TXID = p(raw, "TXID");
+  const amount = p(raw, "amount");
+  const user_ip = p(raw, "user_ip");
 
   if (!user_id || !TXID || !payout) {
     res.status(400).json({ success: false, message: "Missing required parameters" });
@@ -186,12 +189,12 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
   const raw = req.query as Record<string, string>;
 
   // Playtime prefixes "TEST_" to IDs during callback testing — strip it
-  const user_id = (raw.user_id ?? "").replace(/^TEST_/i, "");
-  const offer_id = (raw.offer_id ?? "").replace(/^TEST_/i, "");
-  const payout = raw.payout;
-  const amount = raw.amount;
-  const signature = raw.signature;
-  const eventType = raw.event;
+  const user_id = (p(raw, "user_id") ?? "").replace(/^TEST_/i, "");
+  const offer_id = (p(raw, "offer_id") ?? "").replace(/^TEST_/i, "");
+  const payout = p(raw, "payout");
+  const amount = p(raw, "amount");
+  const signature = p(raw, "signature");
+  const eventType = p(raw, "event");
 
   if (!user_id || !offer_id || (!payout && !amount)) {
     res.status(400).json({ success: false, message: "Missing required parameters" });
@@ -295,14 +298,13 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
 });
 
 router.get("/postback/adtowall", async (req: Request, res: Response) => {
-  const {
-    sub3: user_id,
-    revenue,
-    payout_amount,
-    transaction_id,
-    conversion_id,
-    event: eventName,
-  } = req.query as Record<string, string>;
+  const raw = req.query as Record<string, string>;
+  const user_id = p(raw, "sub3");
+  const revenue = p(raw, "revenue");
+  const payout_amount = p(raw, "payout_amount");
+  const transaction_id = p(raw, "transaction_id");
+  const conversion_id = p(raw, "conversion_id");
+  const eventName = p(raw, "event");
 
   const resolvedPayout = revenue ?? payout_amount;
 
@@ -389,15 +391,15 @@ router.get("/postback/adtowall", async (req: Request, res: Response) => {
 
 router.get("/postback/zadfly", async (req: Request, res: Response) => {
   const raw = req.query as Record<string, string>;
-  const user_id = raw.user_id;
-  const payout = raw.payout;
-  const txid = raw.TXID || raw.txid;
-  const offer_name = raw.offer_name;
-  const offer_id = raw.offer_id;
-  const status = raw.status;
-  const user_ip = raw.user_ip;
-  const country = raw.country;
-  const device = raw.device;
+  const user_id = p(raw, "user_id");
+  const payout = p(raw, "payout");
+  const txid = p(raw, "TXID");
+  const offer_name = p(raw, "offer_name");
+  const offer_id = p(raw, "offer_id");
+  const status = p(raw, "status");
+  const user_ip = p(raw, "user_ip");
+  const country = p(raw, "country");
+  const device = p(raw, "device");
 
   if (!user_id || !txid || !payout) {
     res.status(400).json({ success: false, message: "Missing required parameters" });
