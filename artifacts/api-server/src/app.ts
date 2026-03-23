@@ -1,8 +1,13 @@
 import express, { type Express } from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
-import router from "./routes";
+import rateLimit from "express-rate-limit";
 import { logger } from "./lib/logger";
+import { authMiddleware } from "./middlewares/authMiddleware";
+import { fraudMiddleware } from "./middlewares/fraudMiddleware";
+import { banCheckMiddleware } from "./middlewares/banCheckMiddleware";
+import router from "./routes";
 
 const app: Express = express();
 
@@ -25,9 +30,51 @@ app.use(
     },
   }),
 );
-app.use(cors());
+
+app.use(cors({ credentials: true, origin: true }));
+app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Rate limiter for postback endpoints — prevents spam from bad actors
+const postbackLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many requests, slow down" },
+  skip: (req) => {
+    // Allow higher volume from localhost/internal (e.g. tests)
+    const ip = req.ip ?? "";
+    return ip === "127.0.0.1" || ip === "::1" || ip.startsWith("10.") || ip.startsWith("172.");
+  },
+});
+
+// Strict limiter for auth endpoints — prevents brute force
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many login attempts, try again later" },
+});
+
+// General API limiter
+const generalLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many requests" },
+});
+
+app.use("/api/postback", postbackLimiter);
+app.use("/api/auth", authLimiter);
+app.use("/api", generalLimiter);
+
+app.use(authMiddleware);
+app.use(fraudMiddleware);
+app.use(banCheckMiddleware);
 
 app.use("/api", router);
 

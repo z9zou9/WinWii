@@ -1,0 +1,708 @@
+import { AppLayout } from "@/components/layout/AppLayout";
+import { useListOffers } from "@workspace/api-client-react";
+import { OfferCard } from "@/components/OfferCard";
+import { useState, useRef, useCallback, useEffect } from "react";
+import {
+  Gamepad2, Smartphone, ClipboardList, MonitorPlay, ShoppingCart,
+  Target, LayoutGrid, Layers, X, AlertCircle, ExternalLink,
+  Zap, Star, ChevronRight, Gift, TrendingUp,
+} from "lucide-react";
+import { useAuth } from "@workspace/replit-auth-web";
+import { motion, AnimatePresence } from "framer-motion";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { useOfferwallOpen } from "@/contexts/OfferwallContext";
+import adtogameLogo from "@assets/ECctbaOs_400x400_1774150504073.png";
+import playtimeLogo from "@assets/logo_white_1774247093763.png";
+
+const BASE = import.meta.env.BASE_URL;
+const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
+const VITE_ATG_EMBED_URL = import.meta.env.VITE_ADTOGAME_EMBED_URL as string | undefined;
+
+const fadeUp = (delay = 0) => ({
+  initial: { opacity: 0, y: 16 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.32, ease: [0.25, 0.46, 0.45, 0.94], delay },
+});
+
+const CATEGORIES = [
+  { id: "", label: "All", icon: Target },
+  { id: "games", label: "Games", icon: Gamepad2 },
+  { id: "apps", label: "Apps", icon: Smartphone },
+  { id: "surveys", label: "Surveys", icon: ClipboardList },
+  { id: "videos", label: "Videos", icon: MonitorPlay },
+  { id: "shopping", label: "Shopping", icon: ShoppingCart },
+];
+
+type Tab = "offerwall" | "featured";
+
+// ── Shared floating modal ────────────────────────────────────────────────────
+function OfferwallModal({
+  embedUrl, title, logoNode, onClose,
+}: { embedUrl: string; title: string; logoNode: React.ReactNode; onClose: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const { setOfferwallOpen } = useOfferwallOpen();
+
+  useEffect(() => {
+    setOfferwallOpen(true);
+    return () => setOfferwallOpen(false);
+  }, [setOfferwallOpen]);
+
+  const cardClass = expanded
+    ? "fixed inset-0 z-[100] flex flex-col"
+    : "fixed inset-x-3 bottom-3 top-16 z-[100] flex flex-col sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[480px] sm:bottom-6 sm:top-auto sm:h-[88vh]";
+
+  return (
+    <>
+      {/* Backdrop */}
+      <motion.div
+        className="fixed inset-0 z-[99]"
+        style={{ background: "rgba(0,0,0,0.65)", backdropFilter: "blur(6px)" }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+      />
+
+      {/* Floating card */}
+      <motion.div
+        className={`${cardClass} overflow-hidden`}
+        style={{
+          background: "rgba(10,12,18,0.98)",
+          border: "1px solid rgba(255,255,255,0.10)",
+          borderRadius: expanded ? 0 : 24,
+          boxShadow: "0 32px 80px rgba(0,0,0,0.7)",
+        }}
+        initial={{ opacity: 0, y: 40, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 40, scale: 0.96 }}
+        transition={{ type: "spring", stiffness: 380, damping: 30 }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-4 py-3 shrink-0"
+          style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", background: "rgba(15,16,22,0.95)" }}
+        >
+          {/* Left: logo + title */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0">{logoNode}</div>
+            <p className="font-display font-bold text-sm">{title}</p>
+          </div>
+
+          {/* Right: action buttons */}
+          <div className="flex items-center gap-1.5">
+            {/* Open in new tab */}
+            <motion.a
+              href={embedUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
+              whileHover={{ scale: 1.08, background: "rgba(255,255,255,0.11)" }}
+              whileTap={{ scale: 0.92 }}
+              title="Open in new tab"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </motion.a>
+
+            {/* Expand / collapse */}
+            <motion.button
+              onClick={() => setExpanded(e => !e)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
+              whileHover={{ scale: 1.08, background: "rgba(255,255,255,0.11)" }}
+              whileTap={{ scale: 0.92 }}
+              title={expanded ? "Collapse" : "Expand"}
+            >
+              {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </motion.button>
+
+            {/* Close */}
+            <motion.button
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
+              whileHover={{ scale: 1.08, background: "rgba(255,255,255,0.11)" }}
+              whileTap={{ scale: 0.92 }}
+              title="Close"
+            >
+              <X className="w-3.5 h-3.5" />
+            </motion.button>
+          </div>
+        </div>
+
+        {/* iframe content */}
+        <div className="flex-1 min-h-0 relative bg-white">
+          {/* Loading overlay — disappears once iframe fires onLoad */}
+          <AnimatePresence>
+            {!iframeLoaded && (
+              <motion.div
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4"
+                style={{ background: "rgba(10,12,18,0.98)" }}
+                initial={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+              >
+                <motion.div
+                  className="w-10 h-10 rounded-full border-2 border-muted border-t-primary"
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 0.9, repeat: Infinity, ease: "linear" }}
+                />
+                <p className="text-sm text-muted-foreground">Loading {title}…</p>
+                <motion.a
+                  href={embedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-border text-muted-foreground hover:text-foreground transition-colors"
+                  style={{ background: "rgba(255,255,255,0.05)" }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ delay: 3 }}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Taking too long? Open in browser
+                </motion.a>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <iframe
+            src={embedUrl}
+            title={title}
+            className="w-full h-full border-0 block"
+            allow="payment; clipboard-write; accelerometer; autoplay; camera; microphone"
+            onLoad={() => setIframeLoaded(true)}
+          />
+
+          {/* Floating bottom-right button — open in new tab */}
+          <motion.a
+            href={embedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute bottom-4 right-4 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl"
+            style={{
+              background: "rgba(15,16,22,0.92)",
+              border: "1.5px solid rgba(255,255,255,0.15)",
+              backdropFilter: "blur(8px)",
+            }}
+            initial={{ opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.5, type: "spring", stiffness: 400 }}
+            whileHover={{ scale: 1.12, boxShadow: "0 8px 32px rgba(0,0,0,0.6)" }}
+            whileTap={{ scale: 0.92 }}
+            title="Open in new tab"
+          >
+            <ExternalLink className="w-4 h-4 text-muted-foreground" />
+          </motion.a>
+        </div>
+      </motion.div>
+    </>
+  );
+}
+
+// ── Offerwall partner card ──────────────────────────────────────────────────
+type OfferwallPartner = {
+  id: string;
+  name: string;
+  tagline: string;
+  offerCount: string;
+  avgPayout: string;
+  accentColor: string;
+  glowColor: string;
+  badgeLabel: string;
+  badgeBg: string;
+  badgeText: string;
+  logoNode: React.ReactNode;
+  bgPattern: string;
+  embedUrl: string | undefined;
+  apiEndpoint?: string;
+  setupUrl: string;
+  envKey: string;
+};
+
+type Ripple = { id: number; x: number; y: number };
+
+function PartnerTile({ partner, userId, delay }: { partner: OfferwallPartner; userId?: string; delay?: number }) {
+  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [ripples, setRipples] = useState<Ripple[]>([]);
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const [shine, setShine] = useState({ x: 50, y: 50 });
+  const [fetchedUrl, setFetchedUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const cardRef = useRef<HTMLButtonElement>(null);
+  const rippleId = useRef(0);
+
+  const staticUrl = partner.embedUrl
+    ? partner.embedUrl.replace("{uid}", encodeURIComponent(userId ?? "guest"))
+    : undefined;
+
+  const resolvedUrl = fetchedUrl ?? staticUrl;
+  const isReady = !!(staticUrl || partner.apiEndpoint);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    setTilt({ x: (py - 0.5) * -18, y: (px - 0.5) * 18 });
+    setShine({ x: px * 100, y: py * 100 });
+  }, []);
+
+  const handleMouseLeave = useCallback(() => {
+    setHovered(false);
+    setTilt({ x: 0, y: 0 });
+    setShine({ x: 50, y: 50 });
+  }, []);
+
+  const handleClick = useCallback(async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const id = ++rippleId.current;
+    setRipples(prev => [...prev, { id, x, y }]);
+    setTimeout(() => setRipples(prev => prev.filter(r => r.id !== id)), 700);
+
+    if (!isReady) return;
+
+    if (staticUrl) {
+      setOpen(true);
+      return;
+    }
+
+    if (partner.apiEndpoint) {
+      if (fetchedUrl) { setOpen(true); return; }
+      setLoading(true);
+      setFetchError(null);
+      try {
+        const res = await fetch(partner.apiEndpoint, { credentials: "include" });
+        if (!res.ok) throw new Error("Failed to load offerwall");
+        const data = await res.json() as { url?: string };
+        if (!data.url) throw new Error("No URL returned");
+        setFetchedUrl(data.url);
+        setOpen(true);
+      } catch (err) {
+        setFetchError(err instanceof Error ? err.message : "Could not load offerwall");
+      } finally {
+        setLoading(false);
+      }
+    }
+  }, [isReady, staticUrl, fetchedUrl, partner.apiEndpoint]);
+
+  return (
+    <>
+      <motion.button
+        ref={cardRef}
+        onClick={handleClick}
+        onMouseMove={handleMouseMove}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={handleMouseLeave}
+        initial={{ opacity: 0, scale: 0.88, y: 28 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 320, damping: 24, delay: delay ?? 0 }}
+        whileTap={{ scale: 0.96 }}
+        className="relative w-full aspect-square rounded-3xl overflow-hidden flex flex-col items-center justify-between p-5 text-left select-none"
+        style={{
+          background: partner.bgPattern,
+          border: `1.5px solid ${hovered ? partner.accentColor + "80" : partner.accentColor + "38"}`,
+          boxShadow: hovered
+            ? `0 0 0 1px ${partner.accentColor}30, 0 20px 80px ${partner.glowColor}, 0 4px 24px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.10)`
+            : `0 8px 40px ${partner.glowColor}, 0 2px 12px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.06)`,
+          cursor: isReady ? "pointer" : "default",
+          transform: `perspective(700px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
+          transition: hovered
+            ? "border-color 0.15s, box-shadow 0.15s, transform 0.08s"
+            : "border-color 0.4s, box-shadow 0.4s, transform 0.55s cubic-bezier(0.25,0.46,0.45,0.94)",
+          willChange: "transform",
+        }}
+      >
+        {/* Static ambient top glow */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(ellipse 75% 50% at 50% -10%, ${partner.accentColor}32 0%, transparent 70%)`,
+          }}
+        />
+
+        {/* Mouse-tracking specular shine */}
+        <div
+          className="absolute inset-0 pointer-events-none rounded-3xl transition-opacity duration-200"
+          style={{
+            background: `radial-gradient(circle 120px at ${shine.x}% ${shine.y}%, rgba(255,255,255,${hovered ? "0.10" : "0"}) 0%, transparent 70%)`,
+            opacity: hovered ? 1 : 0,
+          }}
+        />
+
+        {/* Hover sweep shimmer */}
+        <div
+          className="absolute inset-0 pointer-events-none rounded-3xl overflow-hidden"
+          style={{ opacity: hovered ? 1 : 0, transition: "opacity 0.3s" }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{
+              background: `linear-gradient(105deg, transparent 30%, rgba(255,255,255,0.06) 50%, transparent 70%)`,
+              transform: hovered ? "translateX(100%)" : "translateX(-100%)",
+              transition: hovered ? "transform 0.65s ease" : "none",
+            }}
+          />
+        </div>
+
+        {/* Click ripples */}
+        {ripples.map(r => (
+          <span
+            key={r.id}
+            className="absolute rounded-full pointer-events-none"
+            style={{
+              left: `${r.x}%`,
+              top: `${r.y}%`,
+              width: 8,
+              height: 8,
+              marginLeft: -4,
+              marginTop: -4,
+              background: partner.accentColor + "70",
+              animation: "rippleOut 0.65s ease-out forwards",
+            }}
+          />
+        ))}
+
+        {/* Top row: badge + status */}
+        <div className="relative z-10 w-full flex items-start justify-between">
+          <motion.div
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest"
+            style={{ background: partner.badgeBg, color: partner.badgeText }}
+            animate={{ boxShadow: [`0 0 6px ${partner.glowColor}`, `0 0 20px ${partner.glowColor}`, `0 0 6px ${partner.glowColor}`] }}
+            transition={{ duration: 2.2, repeat: Infinity }}
+          >
+            {partner.badgeLabel === "Premium" ? <Star className="w-2.5 h-2.5 fill-current" /> : <Zap className="w-2.5 h-2.5 fill-current" />}
+            {partner.badgeLabel}
+          </motion.div>
+
+          {isReady ? (
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30">
+              <motion.span
+                className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                animate={{ opacity: [1, 0.2, 1] }}
+                transition={{ duration: 1.1, repeat: Infinity }}
+              />
+              <span className="text-[9px] font-bold text-emerald-400 uppercase tracking-wide">Live</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-yellow-500/12 border border-yellow-500/25">
+              <AlertCircle className="w-3 h-3 text-yellow-400" />
+              <span className="text-[9px] font-bold text-yellow-400 uppercase tracking-wide">Setup</span>
+            </div>
+          )}
+        </div>
+
+        {/* Center: floating logo */}
+        <motion.div
+          className="relative z-10 flex items-center justify-center"
+          animate={{ y: [0, -7, 0] }}
+          transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <motion.div
+            className="w-24 h-24 rounded-3xl overflow-hidden"
+            animate={hovered ? { boxShadow: `0 0 60px ${partner.accentColor}90, 0 12px 40px rgba(0,0,0,0.5)` } : { boxShadow: `0 0 32px ${partner.glowColor}, 0 8px 28px rgba(0,0,0,0.4)` }}
+            transition={{ duration: 0.25 }}
+          >
+            {partner.logoNode}
+          </motion.div>
+          {/* Pulsing glow halo */}
+          <motion.div
+            className="absolute rounded-full blur-2xl pointer-events-none"
+            style={{ width: 130, height: 130, background: partner.accentColor + "55", zIndex: -1 }}
+            animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0.9, 0.55] }}
+            transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </motion.div>
+
+        {/* Bottom: name + stats + CTA */}
+        <div className="relative z-10 w-full space-y-2.5">
+          <div>
+            <p className="font-display font-black text-lg text-white leading-tight">{partner.name}</p>
+            <p className="text-[11px] font-medium mt-0.5" style={{ color: partner.accentColor + "cc" }}>{partner.tagline}</p>
+          </div>
+
+          <div className="flex gap-2">
+            <div
+              className="flex-1 flex flex-col items-center py-2 rounded-2xl transition-colors duration-200"
+              style={{
+                background: hovered ? `${partner.accentColor}20` : `${partner.accentColor}10`,
+                border: `1px solid ${partner.accentColor}${hovered ? "40" : "25"}`,
+              }}
+            >
+              <Gift className="w-3.5 h-3.5 mb-0.5" style={{ color: partner.accentColor }} />
+              <p className="font-bold text-xs text-white">{partner.offerCount}</p>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wide">Offers</p>
+            </div>
+            <div
+              className="flex-1 flex flex-col items-center py-2 rounded-2xl transition-colors duration-200"
+              style={{
+                background: hovered ? `${partner.accentColor}20` : `${partner.accentColor}10`,
+                border: `1px solid ${partner.accentColor}${hovered ? "40" : "25"}`,
+              }}
+            >
+              <TrendingUp className="w-3.5 h-3.5 mb-0.5" style={{ color: partner.accentColor }} />
+              <p className="font-bold text-xs text-white">{partner.avgPayout}</p>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wide">Avg Pay</p>
+            </div>
+          </div>
+
+          {isReady ? (
+            <>
+              <motion.div
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl font-bold text-sm"
+                animate={hovered
+                  ? { boxShadow: `0 0 36px ${partner.glowColor.replace("0.3", "0.7")}`, scale: 1.02 }
+                  : { boxShadow: `0 0 16px ${partner.glowColor}`, scale: 1 }}
+                transition={{ duration: 0.2 }}
+                style={{
+                  background: `linear-gradient(135deg, ${partner.accentColor}, ${partner.accentColor}aa)`,
+                  color: partner.badgeText === "#111" ? "#111" : "#fff",
+                  opacity: loading ? 0.7 : 1,
+                }}
+              >
+                {loading ? (
+                  <><motion.span animate={{ rotate: 360 }} transition={{ duration: 0.8, repeat: Infinity, ease: "linear" }} className="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full" /> Loading…</>
+                ) : (
+                  <>Open Offerwall <ChevronRight className="w-4 h-4" /></>
+                )}
+              </motion.div>
+              {fetchError && (
+                <p className="text-[10px] text-red-400 text-center mt-1">{fetchError}</p>
+              )}
+            </>
+          ) : (
+            <a
+              href={partner.setupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={e => e.stopPropagation()}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl font-bold text-xs border border-dashed"
+              style={{ borderColor: partner.accentColor + "50", color: partner.accentColor }}
+            >
+              Connect {partner.name} <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+        </div>
+      </motion.button>
+
+      <AnimatePresence>
+        {open && resolvedUrl && (
+          <OfferwallModal
+            embedUrl={resolvedUrl}
+            title={partner.name}
+            logoNode={partner.logoNode}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+// ── Partner data ────────────────────────────────────────────────────────────
+function buildPartners(): OfferwallPartner[] {
+  return [
+    {
+      id: "adtogame",
+      name: "AdTogame",
+      tagline: "Premium game offer network",
+      accentColor: "#a855f7",
+      glowColor: "rgba(168,85,247,0.35)",
+      badgeLabel: "Premium",
+      badgeBg: "linear-gradient(135deg, #7c3aed, #a855f7)",
+      badgeText: "#fff",
+      offerCount: "500+",
+      avgPayout: "$8.40",
+      bgPattern: "linear-gradient(145deg, #0d0818 0%, #150a2e 50%, #0d0818 100%)",
+      logoNode: <img src={adtogameLogo} alt="AdTogame" className="w-full h-full object-cover" />,
+      embedUrl: VITE_ATG_EMBED_URL,
+      setupUrl: "https://adtogame.everflowclient.io",
+      envKey: "VITE_ADTOGAME_EMBED_URL",
+    },
+    {
+      id: "playtime",
+      name: "Playtime Ads",
+      tagline: "Play games & earn real rewards",
+      accentColor: "#9333ea",
+      glowColor: "rgba(147,51,234,0.35)",
+      badgeLabel: "New",
+      badgeBg: "linear-gradient(135deg, #7c3aed, #c026d3)",
+      badgeText: "#fff",
+      offerCount: "200+",
+      avgPayout: "$3.80",
+      bgPattern: "linear-gradient(145deg, #3b1f6e 0%, #5b2d9e 50%, #3b1f6e 100%)",
+      logoNode: (
+        <div className="w-full h-full flex items-center justify-center" style={{ background: "#4a2080" }}>
+          <img src={playtimeLogo} alt="Playtime Ads" className="w-full h-full object-contain p-2" />
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/playtime-url`,
+      setupUrl: "https://playtimeads.com",
+      envKey: "PLAYTIME_APP_ID",
+    },
+    {
+      id: "flexwall",
+      name: "FlexWall",
+      tagline: "Flexible rewards, your way",
+      accentColor: "#ffcc00",
+      glowColor: "rgba(255,204,0,0.30)",
+      badgeLabel: "Hot",
+      badgeBg: "linear-gradient(135deg, #b8860b, #ffcc00)",
+      badgeText: "#111",
+      offerCount: "300+",
+      avgPayout: "$5.20",
+      bgPattern: "linear-gradient(145deg, #111008 0%, #1e1800 50%, #111008 100%)",
+      logoNode: (
+        <div className="w-full h-full flex items-center justify-center" style={{ background: "#111" }}>
+          <img src={`${BASE}flexwall-logo.png`} alt="FlexWall" className="w-full h-full object-contain p-1.5" />
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/flexwall-url`,
+      setupUrl: "https://flexwall.io",
+      envKey: "FLEXWALL_API_KEY",
+    },
+  ];
+}
+
+// ── Main Offers page ────────────────────────────────────────────────────────
+export default function Offers() {
+  const [tab, setTab] = useState<Tab>("offerwall");
+  const [category, setCategory] = useState<string>("");
+  const { data, isLoading } = useListOffers({ category, limit: 50 });
+  const { user } = useAuth();
+  const partners = buildPartners();
+
+  return (
+    <AppLayout>
+      <div className="space-y-6 pb-10">
+
+        {/* Page Header */}
+        <motion.div {...fadeUp(0)}>
+          <h1 className="text-4xl font-display font-bold mb-2">Earn Money</h1>
+          <p className="text-muted-foreground text-lg">Choose how you want to earn today.</p>
+        </motion.div>
+
+        {/* Tab switcher */}
+        <motion.div {...fadeUp(0.06)} className="flex gap-3 flex-wrap">
+          {[
+            { id: "offerwall" as Tab, label: "Offerwall", icon: Layers },
+            { id: "featured" as Tab, label: "Featured Offers", icon: LayoutGrid },
+          ].map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex items-center gap-2.5 px-6 py-3.5 rounded-2xl font-semibold text-sm transition-all border ${
+                tab === t.id
+                  ? "bg-primary text-primary-foreground border-primary shadow-[0_0_20px_rgba(16,185,129,0.35)]"
+                  : "bg-card text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <t.icon className="w-4 h-4" />
+              {t.label}
+            </button>
+          ))}
+        </motion.div>
+
+        {/* ── OFFERWALL TAB ── */}
+        <AnimatePresence mode="wait">
+          {tab === "offerwall" && (
+            <motion.div
+              key="offerwall"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+            >
+              {/* Big square partner tiles — always side by side */}
+              <div className="grid grid-cols-2 gap-4">
+                {partners.map((p, i) => (
+                  <PartnerTile key={p.id} partner={p} userId={user?.id} delay={i * 0.08} />
+                ))}
+              </div>
+            </motion.div>
+          )}
+
+          {/* ── FEATURED OFFERS TAB ── */}
+          {tab === "featured" && (
+            <motion.div
+              key="featured"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+              className="space-y-5"
+            >
+              {/* Category filters */}
+              <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0">
+                {CATEGORIES.map(c => {
+                  const isActive = category === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => setCategory(c.id)}
+                      className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl font-medium whitespace-nowrap transition-all border
+                        ${isActive
+                          ? "bg-primary text-primary-foreground border-primary shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+                          : "bg-card text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
+                        }`}
+                    >
+                      <c.icon className={`w-4 h-4 ${isActive ? "text-primary-foreground" : "text-muted-foreground"}`} />
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Offers Grid */}
+              {isLoading ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  {[1,2,3,4,5,6].map(i => (
+                    <div key={i} className="h-48 bg-card rounded-3xl animate-pulse border border-border" />
+                  ))}
+                </div>
+              ) : data?.items.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 bg-card rounded-3xl border border-border text-center px-4">
+                  <Target className="w-14 h-14 text-muted-foreground mb-4 opacity-40" />
+                  <h3 className="text-xl font-bold font-display mb-2">No offers found</h3>
+                  <p className="text-muted-foreground max-w-md">No offers in this category right now. Try another or check back later.</p>
+                </div>
+              ) : (
+                <motion.div
+                  className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
+                  initial="hidden"
+                  animate="visible"
+                  variants={{
+                    hidden: {},
+                    visible: { transition: { staggerChildren: 0.06 } },
+                  }}
+                >
+                  {data?.items.map(offer => (
+                    <motion.div
+                      key={offer.id}
+                      variants={{
+                        hidden: { opacity: 0, y: 18 },
+                        visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: "easeOut" } },
+                      }}
+                    >
+                      <OfferCard offer={offer} />
+                    </motion.div>
+                  ))}
+                </motion.div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+      </div>
+    </AppLayout>
+  );
+}

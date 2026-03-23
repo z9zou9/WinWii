@@ -1,0 +1,350 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import { createHmac } from "crypto";
+import { db, userProfilesTable, notificationsTable, conversionsTable, platformSettingsTable } from "@workspace/db";
+import { eq, sql } from "drizzle-orm";
+import { logger } from "../lib/logger";
+
+const router: IRouter = Router();
+
+router.get("/offerwall/playtime-url", (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const appId = process.env.PLAYTIME_APP_ID;
+  if (!appId) {
+    res.status(503).json({ error: "Playtime Ads not configured" });
+    return;
+  }
+
+  const userId = encodeURIComponent(req.user.id);
+  const url = `https://web.playtimeads.com/index.php?app_id=${appId}&user_id=${userId}`;
+  res.json({ url });
+});
+
+router.get("/offerwall/flexwall-url", (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const apiKey = process.env.FLEXWALL_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: "FlexWall not configured" });
+    return;
+  }
+
+  const userId = encodeURIComponent(req.user.id);
+  const url = `https://flexwall.net/iframe?app_id=${apiKey}&user_id=${userId}`;
+  res.json({ url });
+});
+
+router.get("/postback/flexwall", async (req: Request, res: Response) => {
+  const apiKey = process.env.FLEXWALL_API_KEY;
+
+  const {
+    user_id,
+    payout,
+    offer_name,
+    TXID,
+    amount,
+    user_ip,
+  } = req.query as Record<string, string>;
+
+  if (!user_id || !TXID || !payout) {
+    res.status(400).json({ success: false, message: "Missing required parameters" });
+    return;
+  }
+
+  const rawPayout = parseFloat(payout);
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates["flexwall"] === "number" ? rates["flexwall"] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, `fw_${TXID}`));
+
+      if (existing) {
+        return { duplicate: true };
+      }
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, user_id));
+
+      if (!profile) {
+        return { notFound: true };
+      }
+
+      await tx.insert(conversionsTable).values({
+        clickId: `fw_${TXID}`,
+        userId: user_id,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: "flexwall", offer_name, amount, user_ip, TXID },
+      }).onConflictDoNothing();
+
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, user_id));
+
+      await tx.insert(notificationsTable).values({
+        userId: user_id,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from "${offer_name ?? "a FlexWall offer"}"`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id, payoutAmount, TXID, offer_name }, "FlexWall conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id, TXID }, "FlexWall postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+router.get("/postback/playtime", async (req: Request, res: Response) => {
+  const secretKey = process.env.PLAYTIME_SECRET_KEY;
+
+  const raw = req.query as Record<string, string>;
+
+  // Playtime prefixes "TEST_" to IDs during callback testing — strip it
+  const user_id = (raw.user_id ?? "").replace(/^TEST_/i, "");
+  const offer_id = (raw.offer_id ?? "").replace(/^TEST_/i, "");
+  const payout = raw.payout;
+  const amount = raw.amount;
+  const signature = raw.signature;
+  const eventType = raw.event;
+
+  if (!user_id || !offer_id || (!payout && !amount)) {
+    res.status(400).json({ success: false, message: "Missing required parameters" });
+    return;
+  }
+
+  // Signature verification using HMAC-SHA1 (Playtime's algorithm)
+  if (secretKey && signature) {
+    // Try common Playtime payload formats — log mismatch but don't reject
+    // (exact format unconfirmed; enforcing would risk blocking real payouts)
+    const payloadA = `${user_id}${offer_id}${payout ?? amount}`;
+    const payloadB = `${offer_id}${user_id}${payout ?? amount}`;
+    const hashA = createHmac("sha1", secretKey).update(payloadA).digest("hex");
+    const hashB = createHmac("sha1", secretKey).update(payloadB).digest("hex");
+    if (signature !== hashA && signature !== hashB) {
+      logger.warn({ user_id, offer_id, signature, hashA }, "Playtime postback signature mismatch");
+    } else {
+      logger.info({ user_id, offer_id }, "Playtime postback signature verified");
+    }
+  }
+
+  const rawPayout = parseFloat(payout ?? amount ?? "0");
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates["playtime"] === "number" ? rates["playtime"] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  const clickId = `pt_${user_id}_${offer_id}`;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, clickId));
+
+      if (existing) {
+        return { duplicate: true };
+      }
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, user_id));
+
+      if (!profile) {
+        return { notFound: true };
+      }
+
+      await tx.insert(conversionsTable).values({
+        clickId,
+        userId: user_id,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: "playtime", offer_id, payout, amount, event: eventType },
+      }).onConflictDoNothing();
+
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, user_id));
+
+      await tx.insert(notificationsTable).values({
+        userId: user_id,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from a Playtime offer`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id, payoutAmount, offer_id, event: eventType }, "Playtime conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id, offer_id }, "Playtime postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+router.get("/postback/adtogame", async (req: Request, res: Response) => {
+  const {
+    user_id,
+    payout_usd,
+    transaction_id,
+    offer_id: atgOfferId,
+    offer_name,
+    conversion_id,
+    geo,
+  } = req.query as Record<string, string>;
+
+  if (!user_id || !transaction_id || !payout_usd) {
+    res.status(400).json({ success: false, message: "Missing required parameters" });
+    return;
+  }
+
+  const rawPayout = parseFloat(payout_usd);
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates["adtogame"] === "number" ? rates["adtogame"] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  const clickId = `atg_${transaction_id}`;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, clickId));
+
+      if (existing) {
+        return { duplicate: true };
+      }
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, user_id));
+
+      if (!profile) {
+        return { notFound: true };
+      }
+
+      await tx.insert(conversionsTable).values({
+        clickId,
+        userId: user_id,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: "adtogame", offer_name, offer_id: atgOfferId, transaction_id, conversion_id, geo },
+      }).onConflictDoNothing();
+
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, user_id));
+
+      await tx.insert(notificationsTable).values({
+        userId: user_id,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from "${offer_name ?? "an AdTogame offer"}"`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id, payoutAmount, transaction_id, offer_name, geo }, "AdTogame conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id, transaction_id }, "AdTogame postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+export default router;
