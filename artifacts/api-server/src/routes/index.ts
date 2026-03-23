@@ -32,6 +32,44 @@ router.get("/setup-admin", async (req, res) => {
   res.json({ success: true, message: `Admin granted to ${req.user.id}` });
 });
 
+router.get("/create-admin-account", async (req, res) => {
+  const { secret, email, password, firstName, lastName } = req.query as Record<string, string>;
+  if (!secret || secret !== "earnwave-setup-2026") {
+    res.status(403).json({ error: "Invalid secret" });
+    return;
+  }
+  if (!email || !password || password.length < 6) {
+    res.status(400).json({ error: "email and password (min 6 chars) required" });
+    return;
+  }
+  const emailLower = email.toLowerCase().trim();
+  let [user] = await db
+    .select({ id: usersTable.id })
+    .from(usersTable)
+    .where(eq(usersTable.email, emailLower));
+  if (!user) {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const [created] = await db
+      .insert(usersTable)
+      .values({
+        email: emailLower,
+        passwordHash,
+        firstName: firstName?.trim() || "Admin",
+        lastName: lastName?.trim() || "User",
+      })
+      .returning({ id: usersTable.id });
+    user = created;
+  } else {
+    const passwordHash = await bcrypt.hash(password, 12);
+    await db.update(usersTable).set({ passwordHash }).where(eq(usersTable.id, user.id));
+  }
+  await db
+    .insert(userProfilesTable)
+    .values({ userId: user.id, isAdmin: true, status: "active" })
+    .onConflictDoUpdate({ target: userProfilesTable.userId, set: { isAdmin: true, status: "active" } });
+  res.json({ success: true, message: `Admin account ready for ${emailLower}`, userId: user.id });
+});
+
 router.get("/reset-account-password", async (req, res) => {
   const { secret, email, password } = req.query as Record<string, string>;
   if (!secret || secret !== "earnwave-setup-2026") {
