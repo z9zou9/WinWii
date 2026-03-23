@@ -10,8 +10,26 @@ router.get("/offerwall/status", (_req: Request, res: Response) => {
   res.json({
     flexwall: !!process.env.FLEXWALL_API_KEY,
     playtime: !!process.env.PLAYTIME_APP_ID,
-    adtogame: !!process.env.VITE_ADTOGAME_EMBED_URL,
+    adtowall: !!(process.env.ADTOWALL_WALL_ID && process.env.ADTOWALL_API_KEY),
   });
+});
+
+router.get("/offerwall/adtowall-url", (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const wallId = process.env.ADTOWALL_WALL_ID;
+  const apiKey = process.env.ADTOWALL_API_KEY;
+  if (!wallId || !apiKey) {
+    res.status(503).json({ error: "AdTowall not configured" });
+    return;
+  }
+
+  const userId = encodeURIComponent(req.user.id);
+  const url = `https://adtowall.com/${wallId}/${userId}`;
+  res.json({ url });
 });
 
 router.get("/offerwall/playtime-url", (req: Request, res: Response) => {
@@ -254,6 +272,99 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
     res.json({ success: true, message: "Conversion credited" });
   } catch (err) {
     logger.error({ err, user_id, offer_id }, "Playtime postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+router.get("/postback/adtowall", async (req: Request, res: Response) => {
+  const {
+    sub3: user_id,
+    revenue,
+    payout_amount,
+    transaction_id,
+    conversion_id,
+    event: eventName,
+  } = req.query as Record<string, string>;
+
+  const resolvedPayout = revenue ?? payout_amount;
+
+  if (!user_id || !transaction_id || !resolvedPayout) {
+    res.status(400).json({ success: false, message: "Missing required parameters" });
+    return;
+  }
+
+  const rawPayout = parseFloat(resolvedPayout);
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates["adtowall"] === "number" ? rates["adtowall"] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  const clickId = `atw_${transaction_id}`;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, clickId));
+
+      if (existing) return { duplicate: true };
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, user_id));
+
+      if (!profile) return { notFound: true };
+
+      await tx.insert(conversionsTable).values({
+        clickId,
+        userId: user_id,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: "adtowall", transaction_id, conversion_id, event: eventName },
+      }).onConflictDoNothing();
+
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, user_id));
+
+      await tx.insert(notificationsTable).values({
+        userId: user_id,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from an AdTowall offer`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id, payoutAmount, transaction_id }, "AdTowall conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id, transaction_id }, "AdTowall postback error");
     res.status(500).json({ success: false, message: "Internal error" });
   }
 });

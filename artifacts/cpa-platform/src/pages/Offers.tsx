@@ -11,10 +11,9 @@ import { useAuth } from "@workspace/replit-auth-web";
 import { motion, AnimatePresence } from "framer-motion";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useOfferwallOpen } from "@/contexts/OfferwallContext";
-import adtogameLogo from "@assets/ECctbaOs_400x400_1774150504073.png";
 import playtimeLogo from "@assets/logo_white_1774247093763.png";
 
-type OfferwallStatus = { flexwall: boolean; playtime: boolean; adtogame: boolean };
+type OfferwallStatus = { flexwall: boolean; playtime: boolean; adtowall: boolean };
 
 function useOfferwallStatus() {
   const [status, setStatus] = useState<OfferwallStatus | null>(null);
@@ -29,7 +28,7 @@ function useOfferwallStatus() {
 
 const BASE = import.meta.env.BASE_URL;
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
-const VITE_ATG_EMBED_URL = import.meta.env.VITE_ADTOGAME_EMBED_URL as string | undefined;
+
 
 const fadeUp = (delay = 0) => ({
   initial: { opacity: 0, y: 16 },
@@ -529,22 +528,27 @@ function PartnerTile({ partner, userId, delay, configured }: { partner: Offerwal
 function buildPartners(): OfferwallPartner[] {
   return [
     {
-      id: "adtogame",
-      name: "AdTogame",
-      tagline: "Premium game offer network",
-      accentColor: "#a855f7",
-      glowColor: "rgba(168,85,247,0.35)",
-      badgeLabel: "Premium",
-      badgeBg: "linear-gradient(135deg, #7c3aed, #a855f7)",
+      id: "adtowall",
+      name: "AdTowall",
+      tagline: "Top-converting offer network",
+      accentColor: "#06b6d4",
+      glowColor: "rgba(6,182,212,0.30)",
+      badgeLabel: "Live",
+      badgeBg: "linear-gradient(135deg, #0891b2, #06b6d4)",
       badgeText: "#fff",
-      offerCount: "500+",
-      avgPayout: "$8.40",
-      bgPattern: "linear-gradient(145deg, #0d0818 0%, #150a2e 50%, #0d0818 100%)",
-      logoNode: <img src={adtogameLogo} alt="AdTogame" className="w-full h-full object-cover" />,
-      embedUrl: VITE_ATG_EMBED_URL,
-      setupUrl: "https://adtogame.everflowclient.io",
-      envKey: "VITE_ADTOGAME_EMBED_URL",
-      statusKey: "adtogame" as const,
+      offerCount: "400+",
+      avgPayout: "$6.50",
+      bgPattern: "linear-gradient(145deg, #020f14 0%, #051e26 50%, #020f14 100%)",
+      logoNode: (
+        <div className="w-full h-full flex items-center justify-center" style={{ background: "linear-gradient(135deg, #042a35, #073d4d)" }}>
+          <span className="text-2xl font-black tracking-tight" style={{ color: "#06b6d4", textShadow: "0 0 20px rgba(6,182,212,0.6)" }}>AdTowall</span>
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/adtowall-url`,
+      setupUrl: "https://adtowall.com",
+      envKey: "ADTOWALL_API_KEY",
+      statusKey: "adtowall" as const,
     },
     {
       id: "playtime",
