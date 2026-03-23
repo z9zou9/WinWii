@@ -6,6 +6,14 @@ import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
+router.get("/offerwall/status", (_req: Request, res: Response) => {
+  res.json({
+    flexwall: !!process.env.FLEXWALL_API_KEY,
+    playtime: !!process.env.PLAYTIME_APP_ID,
+    adtogame: !!process.env.VITE_ADTOGAME_EMBED_URL,
+  });
+});
+
 router.get("/offerwall/playtime-url", (req: Request, res: Response) => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Unauthorized" });

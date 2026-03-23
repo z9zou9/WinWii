@@ -14,6 +14,19 @@ import { useOfferwallOpen } from "@/contexts/OfferwallContext";
 import adtogameLogo from "@assets/ECctbaOs_400x400_1774150504073.png";
 import playtimeLogo from "@assets/logo_white_1774247093763.png";
 
+type OfferwallStatus = { flexwall: boolean; playtime: boolean; adtogame: boolean };
+
+function useOfferwallStatus() {
+  const [status, setStatus] = useState<OfferwallStatus | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE}/offerwall/status`, { credentials: "include" })
+      .then(r => r.json())
+      .then((d: OfferwallStatus) => setStatus(d))
+      .catch(() => setStatus({ flexwall: false, playtime: false, adtogame: false }));
+  }, []);
+  return status;
+}
+
 const BASE = import.meta.env.BASE_URL;
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
 const VITE_ATG_EMBED_URL = import.meta.env.VITE_ADTOGAME_EMBED_URL as string | undefined;
@@ -218,11 +231,12 @@ type OfferwallPartner = {
   apiEndpoint?: string;
   setupUrl: string;
   envKey: string;
+  statusKey: keyof OfferwallStatus;
 };
 
 type Ripple = { id: number; x: number; y: number };
 
-function PartnerTile({ partner, userId, delay }: { partner: OfferwallPartner; userId?: string; delay?: number }) {
+function PartnerTile({ partner, userId, delay, configured }: { partner: OfferwallPartner; userId?: string; delay?: number; configured?: boolean }) {
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [ripples, setRipples] = useState<Ripple[]>([]);
@@ -239,7 +253,7 @@ function PartnerTile({ partner, userId, delay }: { partner: OfferwallPartner; us
     : undefined;
 
   const resolvedUrl = fetchedUrl ?? staticUrl;
-  const isReady = !!(staticUrl || partner.apiEndpoint);
+  const isReady = !!(staticUrl) || (!!partner.apiEndpoint && configured !== false);
 
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     const el = cardRef.current;
@@ -280,7 +294,12 @@ function PartnerTile({ partner, userId, delay }: { partner: OfferwallPartner; us
       setFetchError(null);
       try {
         const res = await fetch(partner.apiEndpoint, { credentials: "include" });
-        if (!res.ok) throw new Error("Failed to load offerwall");
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({})) as { error?: string };
+          if (res.status === 503) throw new Error(body.error ?? "This offerwall is not configured yet");
+          if (res.status === 401) throw new Error("Please log in to access this offerwall");
+          throw new Error(body.error ?? "Failed to load offerwall");
+        }
         const data = await res.json() as { url?: string };
         if (!data.url) throw new Error("No URL returned");
         setFetchedUrl(data.url);
@@ -525,6 +544,7 @@ function buildPartners(): OfferwallPartner[] {
       embedUrl: VITE_ATG_EMBED_URL,
       setupUrl: "https://adtogame.everflowclient.io",
       envKey: "VITE_ADTOGAME_EMBED_URL",
+      statusKey: "adtogame" as const,
     },
     {
       id: "playtime",
@@ -547,6 +567,7 @@ function buildPartners(): OfferwallPartner[] {
       apiEndpoint: `${API_BASE}/offerwall/playtime-url`,
       setupUrl: "https://playtimeads.com",
       envKey: "PLAYTIME_APP_ID",
+      statusKey: "playtime" as const,
     },
     {
       id: "flexwall",
@@ -569,6 +590,7 @@ function buildPartners(): OfferwallPartner[] {
       apiEndpoint: `${API_BASE}/offerwall/flexwall-url`,
       setupUrl: "https://flexwall.io",
       envKey: "FLEXWALL_API_KEY",
+      statusKey: "flexwall" as const,
     },
   ];
 }
@@ -580,6 +602,7 @@ export default function Offers() {
   const { data, isLoading } = useListOffers({ category, limit: 50 });
   const { user } = useAuth();
   const partners = buildPartners();
+  const offerwallStatus = useOfferwallStatus();
 
   return (
     <AppLayout>
@@ -625,7 +648,13 @@ export default function Offers() {
               {/* Big square partner tiles — always side by side */}
               <div className="grid grid-cols-2 gap-4">
                 {partners.map((p, i) => (
-                  <PartnerTile key={p.id} partner={p} userId={user?.id} delay={i * 0.08} />
+                  <PartnerTile
+                    key={p.id}
+                    partner={p}
+                    userId={user?.id}
+                    delay={i * 0.08}
+                    configured={offerwallStatus ? offerwallStatus[p.statusKey] : undefined}
+                  />
                 ))}
               </div>
             </motion.div>
