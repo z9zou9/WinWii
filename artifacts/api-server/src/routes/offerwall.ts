@@ -28,7 +28,7 @@ router.get("/offerwall/zadfly-url", (req: Request, res: Response) => {
   }
 
   const userId = encodeURIComponent(req.user.id);
-  const url = `https://zadfly.com/wall?api_key=${apiKey}&user_id=${userId}`;
+  const url = `https://zadfly.com/offer/${apiKey}/${userId}`;
   res.json({ url });
 });
 
