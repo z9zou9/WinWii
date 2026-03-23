@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { createHmac } from "crypto";
-import { db, userProfilesTable, notificationsTable, conversionsTable, platformSettingsTable } from "@workspace/db";
+import { db, userProfilesTable, notificationsTable, conversionsTable, platformSettingsTable, offerwallNetworksTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
 
@@ -485,6 +485,145 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
     res.json({ success: true, message: "Conversion credited" });
   } catch (err) {
     logger.error({ err, user_id, txid }, "Zadfly postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+// ── Dynamic / custom networks ────────────────────────────────────────────────
+
+router.get("/offerwall/networks", async (_req: Request, res: Response) => {
+  const networks = await db
+    .select({
+      id: offerwallNetworksTable.id,
+      key: offerwallNetworksTable.key,
+      name: offerwallNetworksTable.name,
+      logoData: offerwallNetworksTable.logoData,
+      accentColor: offerwallNetworksTable.accentColor,
+      isActive: offerwallNetworksTable.isActive,
+    })
+    .from(offerwallNetworksTable)
+    .where(eq(offerwallNetworksTable.isActive, true))
+    .orderBy(offerwallNetworksTable.sortOrder, offerwallNetworksTable.createdAt);
+  res.json(networks);
+});
+
+router.get("/offerwall/custom/:key/url", async (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const { key } = req.params;
+  const [network] = await db
+    .select()
+    .from(offerwallNetworksTable)
+    .where(eq(offerwallNetworksTable.key, key));
+
+  if (!network || !network.isActive) {
+    res.status(404).json({ error: "Network not found" });
+    return;
+  }
+
+  const userId = encodeURIComponent(req.user.id);
+  const url = network.iframeUrlTemplate
+    .replace(/\{userId\}/gi, userId)
+    .replace(/\{apiKey\}/gi, network.apiKey ?? "")
+    .replace(/\{user_id\}/gi, userId);
+
+  res.json({ url });
+});
+
+router.get("/postback/custom/:key", async (req: Request, res: Response) => {
+  const { key } = req.params;
+  const raw = req.query as Record<string, string>;
+
+  const user_id = p(raw, "user_id");
+  const payout = p(raw, "payout");
+  const txid = p(raw, "txid") || p(raw, "TXID") || p(raw, "transaction_id");
+
+  if (!user_id || !txid || !payout) {
+    res.status(400).json({ success: false, message: "Missing required parameters: user_id, payout, txid" });
+    return;
+  }
+
+  const [network] = await db
+    .select()
+    .from(offerwallNetworksTable)
+    .where(eq(offerwallNetworksTable.key, key));
+
+  if (!network) {
+    res.status(404).json({ success: false, message: "Network not found" });
+    return;
+  }
+
+  const rawPayout = parseFloat(payout);
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates[key] === "number" ? rates[key] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  const clickId = `custom_${key}_${txid}`;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, clickId));
+
+      if (existing) return { duplicate: true };
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, user_id));
+
+      if (!profile) return { notFound: true };
+
+      await tx.insert(conversionsTable).values({
+        clickId,
+        userId: user_id,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: key, txid, ...raw },
+      }).onConflictDoNothing();
+
+      await tx.update(userProfilesTable).set({
+        balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+        totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+      }).where(eq(userProfilesTable.userId, user_id));
+
+      await tx.insert(notificationsTable).values({
+        userId: user_id,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from a ${network.name} offer`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id, payoutAmount, txid, key }, "Custom network conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id, txid, key }, "Custom network postback error");
     res.status(500).json({ success: false, message: "Internal error" });
   }
 });

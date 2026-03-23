@@ -23,6 +23,7 @@ import AdminTraffic from "./pages/admin/AdminTraffic";
 import AdminLogs from "./pages/admin/AdminLogs";
 import AdminMessages from "./pages/admin/AdminMessages";
 import AdminOfferwallRates from "./pages/admin/AdminOfferwallRates";
+import AdminNetworks from "./pages/admin/AdminNetworks";
 
 const queryClient = new QueryClient();
 
@@ -47,6 +48,7 @@ function Router() {
       <Route path="/admin/logs" component={AdminLogs} />
       <Route path="/admin/messages" component={AdminMessages} />
       <Route path="/admin/offerwall-rates" component={AdminOfferwallRates} />
+      <Route path="/admin/networks" component={AdminNetworks} />
 
       <Route component={NotFound} />
     </Switch>

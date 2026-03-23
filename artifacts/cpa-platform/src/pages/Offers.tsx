@@ -27,6 +27,57 @@ function useOfferwallStatus() {
   return status;
 }
 
+interface CustomNetwork {
+  id: number;
+  key: string;
+  name: string;
+  logoData: string | null;
+  accentColor: string;
+  isActive: boolean;
+}
+
+function useCustomNetworks() {
+  const [networks, setNetworks] = useState<CustomNetwork[]>([]);
+  useEffect(() => {
+    fetch(`${API_BASE}/offerwall/networks`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then(setNetworks)
+      .catch(() => setNetworks([]));
+  }, []);
+  return networks;
+}
+
+function buildCustomPartner(net: CustomNetwork): OfferwallPartner {
+  const glowColor = net.accentColor + "55";
+  return {
+    id: net.key,
+    name: net.name,
+    tagline: "Earn with " + net.name,
+    accentColor: net.accentColor,
+    glowColor,
+    badgeLabel: "New",
+    badgeBg: `linear-gradient(135deg, ${net.accentColor}aa, ${net.accentColor})`,
+    badgeText: "#fff",
+    offerCount: "100+",
+    avgPayout: "$3.00+",
+    bgPattern: `linear-gradient(145deg, #0d0d0d 0%, #181818 50%, #0d0d0d 100%)`,
+    logoNode: net.logoData ? (
+      <div className="w-full h-full flex items-center justify-center" style={{ background: net.accentColor + "22" }}>
+        <img src={net.logoData} alt={net.name} className="w-full h-full object-contain p-1.5" />
+      </div>
+    ) : (
+      <div className="w-full h-full flex items-center justify-center" style={{ background: net.accentColor + "22" }}>
+        <span className="text-2xl font-black" style={{ color: net.accentColor }}>{net.name[0]}</span>
+      </div>
+    ),
+    embedUrl: undefined,
+    apiEndpoint: `${API_BASE}/offerwall/custom/${net.key}/url`,
+    setupUrl: "#",
+    envKey: net.key,
+    statusKey: "adtowall" as keyof OfferwallStatus,
+  };
+}
+
 const BASE = import.meta.env.BASE_URL;
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
 
@@ -629,8 +680,10 @@ export default function Offers() {
   const [category, setCategory] = useState<string>("");
   const { data, isLoading } = useListOffers({ category, limit: 50 });
   const { user } = useAuth();
-  const partners = buildPartners();
+  const builtInPartners = buildPartners();
   const offerwallStatus = useOfferwallStatus();
+  const customNetworks = useCustomNetworks();
+  const customPartners = customNetworks.map(buildCustomPartner);
 
   return (
     <AppLayout>
@@ -675,13 +728,22 @@ export default function Offers() {
             >
               {/* Big square partner tiles — always side by side */}
               <div className="grid grid-cols-2 gap-4">
-                {partners.map((p, i) => (
+                {builtInPartners.map((p, i) => (
                   <PartnerTile
                     key={p.id}
                     partner={p}
                     userId={user?.id}
                     delay={i * 0.08}
                     configured={offerwallStatus ? offerwallStatus[p.statusKey] : undefined}
+                  />
+                ))}
+                {customPartners.map((p, i) => (
+                  <PartnerTile
+                    key={p.id}
+                    partner={p}
+                    userId={user?.id}
+                    delay={(builtInPartners.length + i) * 0.08}
+                    configured={true}
                   />
                 ))}
               </div>

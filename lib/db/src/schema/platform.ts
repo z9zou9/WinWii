@@ -147,6 +147,22 @@ export const platformSettingsTable = pgTable("platform_settings", {
 
 export type PlatformSetting = typeof platformSettingsTable.$inferSelect;
 
+export const offerwallNetworksTable = pgTable("offerwall_networks", {
+  id: serial("id").primaryKey(),
+  key: varchar("key", { length: 100 }).notNull().unique(),
+  name: varchar("name", { length: 255 }).notNull(),
+  logoData: text("logo_data"),
+  accentColor: varchar("accent_color", { length: 20 }).notNull().default("#6366f1"),
+  iframeUrlTemplate: text("iframe_url_template").notNull(),
+  apiKey: varchar("api_key", { length: 500 }),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type OfferwallNetwork = typeof offerwallNetworksTable.$inferSelect;
+export type InsertOfferwallNetwork = typeof offerwallNetworksTable.$inferInsert;
+
 export const contactMessagesTable = pgTable("contact_messages", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),

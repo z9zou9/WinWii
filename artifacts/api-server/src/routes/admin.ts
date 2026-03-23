@@ -13,6 +13,7 @@ import {
   adminLogsTable,
   notificationsTable,
   platformSettingsTable,
+  offerwallNetworksTable,
 } from "@workspace/db";
 import { eq, count, desc, and, sql, or, ilike } from "drizzle-orm";
 
@@ -711,6 +712,103 @@ router.put("/admin/offerwall-rates", async (req: Request, res: Response) => {
     logger.error({ err }, "Failed to save offerwall rates");
     res.status(500).json({ error: "Failed to save rates" });
   }
+});
+
+// ── Offerwall Networks (dynamic) ─────────────────────────────────────────────
+
+router.get("/admin/networks", async (req: Request, res: Response) => {
+  if (!(await requireAdmin(req, res))) return;
+  const networks = await db.select().from(offerwallNetworksTable).orderBy(offerwallNetworksTable.sortOrder, offerwallNetworksTable.createdAt);
+  res.json(networks);
+});
+
+router.post("/admin/networks", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  const { key, name, logoData, accentColor, iframeUrlTemplate, apiKey, sortOrder } = req.body as Record<string, string>;
+
+  if (!key || !name || !iframeUrlTemplate) {
+    res.status(400).json({ error: "key, name, and iframeUrlTemplate are required" });
+    return;
+  }
+
+  const slug = key.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+
+  try {
+    const [network] = await db.insert(offerwallNetworksTable).values({
+      key: slug,
+      name,
+      logoData: logoData ?? null,
+      accentColor: accentColor ?? "#6366f1",
+      iframeUrlTemplate,
+      apiKey: apiKey ?? null,
+      sortOrder: sortOrder ? parseInt(sortOrder) : 0,
+      isActive: true,
+    }).returning();
+
+    await db.insert(adminLogsTable).values({
+      adminId: admin.id,
+      action: "create_offerwall_network",
+      targetId: String(network.id),
+      targetType: "offerwall_network",
+      details: { key: slug, name },
+    });
+
+    res.json(network);
+  } catch (err: unknown) {
+    const msg = (err as Error).message ?? "";
+    if (msg.includes("unique")) {
+      res.status(409).json({ error: `A network with key "${slug}" already exists` });
+    } else {
+      logger.error({ err }, "Failed to create offerwall network");
+      res.status(500).json({ error: "Failed to create network" });
+    }
+  }
+});
+
+router.put("/admin/networks/:id", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const { name, logoData, accentColor, iframeUrlTemplate, apiKey, isActive, sortOrder } = req.body as Record<string, unknown>;
+
+  const updates: Partial<typeof offerwallNetworksTable.$inferInsert> = {};
+  if (name !== undefined) updates.name = String(name);
+  if (logoData !== undefined) updates.logoData = logoData ? String(logoData) : null;
+  if (accentColor !== undefined) updates.accentColor = String(accentColor);
+  if (iframeUrlTemplate !== undefined) updates.iframeUrlTemplate = String(iframeUrlTemplate);
+  if (apiKey !== undefined) updates.apiKey = apiKey ? String(apiKey) : null;
+  if (isActive !== undefined) updates.isActive = Boolean(isActive);
+  if (sortOrder !== undefined) updates.sortOrder = parseInt(String(sortOrder));
+
+  const [updated] = await db.update(offerwallNetworksTable).set(updates).where(eq(offerwallNetworksTable.id, id)).returning();
+  if (!updated) { res.status(404).json({ error: "Network not found" }); return; }
+  res.json(updated);
+});
+
+router.delete("/admin/networks/:id", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [deleted] = await db.delete(offerwallNetworksTable).where(eq(offerwallNetworksTable.id, id)).returning();
+  if (!deleted) { res.status(404).json({ error: "Network not found" }); return; }
+
+  await db.insert(adminLogsTable).values({
+    adminId: admin.id,
+    action: "delete_offerwall_network",
+    targetId: String(id),
+    targetType: "offerwall_network",
+    details: { key: deleted.key, name: deleted.name },
+  });
+
+  res.json({ success: true });
 });
 
 function formatOffer(offer: typeof offersTable.$inferSelect) {

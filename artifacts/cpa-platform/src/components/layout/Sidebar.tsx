@@ -2,7 +2,7 @@ import { Link, useLocation } from "wouter";
 import {
   Home, Gift, Activity, CreditCard, User, Bell,
   ShieldAlert, Users, Briefcase, LineChart, ListOrdered,
-  LogOut, ScrollText, BarChart3, MessageSquare, Percent,
+  LogOut, ScrollText, BarChart3, MessageSquare, Percent, Globe,
 } from "lucide-react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { WinWiLogo } from "../WinWiLogo";
@@ -67,6 +67,7 @@ const ADMIN_ITEMS = [
   { label: "Messages",      href: "/admin/messages",     icon: MessageSquare  },
   { label: "System Logs",   href: "/admin/logs",         icon: ScrollText     },
   { label: "Offerwall Rates", href: "/admin/offerwall-rates", icon: Percent    },
+  { label: "Networks",       href: "/admin/networks",        icon: Globe       },
 ];
 
 type ThemedItem = (typeof NAV_ITEMS)[number];
