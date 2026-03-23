@@ -391,22 +391,28 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
   const {
     user_id,
     payout,
-    revenue,
+    txid,
     offer_name,
-    transaction_id,
-    TXID,
+    offer_id,
+    status,
+    user_ip,
+    country,
+    device,
   } = req.query as Record<string, string>;
 
-  const resolvedUserId = user_id;
-  const resolvedPayout = payout ?? revenue;
-  const resolvedTxId = transaction_id ?? TXID;
-
-  if (!resolvedUserId || !resolvedTxId || !resolvedPayout) {
+  if (!user_id || !txid || !payout) {
     res.status(400).json({ success: false, message: "Missing required parameters" });
     return;
   }
 
-  const rawPayout = parseFloat(resolvedPayout);
+  // STATUS: "1" = credit, "2" = debit — only process credits
+  if (status && status !== "1") {
+    logger.info({ user_id, txid, status }, "Zadfly postback skipped — non-credit status");
+    res.json({ success: true, message: "Ignored non-credit event" });
+    return;
+  }
+
+  const rawPayout = parseFloat(payout);
   if (isNaN(rawPayout) || rawPayout <= 0) {
     res.status(400).json({ success: false, message: "Invalid payout amount" });
     return;
@@ -420,7 +426,7 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
   const rate = typeof rates["zadfly"] === "number" ? rates["zadfly"] : 100;
   const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
 
-  const clickId = `zf_${resolvedTxId}`;
+  const clickId = `zf_${txid}`;
 
   try {
     const result = await db.transaction(async (tx) => {
@@ -434,17 +440,17 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
       const [profile] = await tx
         .select({ userId: userProfilesTable.userId })
         .from(userProfilesTable)
-        .where(eq(userProfilesTable.userId, resolvedUserId));
+        .where(eq(userProfilesTable.userId, user_id));
 
       if (!profile) return { notFound: true };
 
       await tx.insert(conversionsTable).values({
         clickId,
-        userId: resolvedUserId,
+        userId: user_id,
         offerId: null,
         amount: String(payoutAmount),
         status: "completed",
-        postbackData: { source: "zadfly", offer_name, transaction_id: resolvedTxId },
+        postbackData: { source: "zadfly", offer_name, offer_id, txid, user_ip, country, device },
       }).onConflictDoNothing();
 
       await tx
@@ -453,10 +459,10 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
           balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
           totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
         })
-        .where(eq(userProfilesTable.userId, resolvedUserId));
+        .where(eq(userProfilesTable.userId, user_id));
 
       await tx.insert(notificationsTable).values({
-        userId: resolvedUserId,
+        userId: user_id,
         title: "Offer Completed!",
         message: `You earned $${payoutAmount.toFixed(2)} from "${offer_name ?? "a Zadfly offer"}"`,
         type: "success",
@@ -474,10 +480,10 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
       return;
     }
 
-    logger.info({ user_id: resolvedUserId, payoutAmount, transaction_id: resolvedTxId }, "Zadfly conversion credited");
+    logger.info({ user_id, payoutAmount, txid, offer_name, country }, "Zadfly conversion credited");
     res.json({ success: true, message: "Conversion credited" });
   } catch (err) {
-    logger.error({ err, user_id: resolvedUserId, transaction_id: resolvedTxId }, "Zadfly postback error");
+    logger.error({ err, user_id, txid }, "Zadfly postback error");
     res.status(500).json({ success: false, message: "Internal error" });
   }
 });
