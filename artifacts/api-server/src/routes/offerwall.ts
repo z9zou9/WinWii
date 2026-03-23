@@ -11,7 +11,25 @@ router.get("/offerwall/status", (_req: Request, res: Response) => {
     flexwall: !!process.env.FLEXWALL_API_KEY,
     playtime: !!process.env.PLAYTIME_APP_ID,
     adtowall: !!(process.env.ADTOWALL_WALL_ID && process.env.ADTOWALL_API_KEY),
+    zadfly: !!process.env.ZADFLY_API_KEY,
   });
+});
+
+router.get("/offerwall/zadfly-url", (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const apiKey = process.env.ZADFLY_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: "Zadfly not configured" });
+    return;
+  }
+
+  const userId = encodeURIComponent(req.user.id);
+  const url = `https://zadfly.com/wall?api_key=${apiKey}&user_id=${userId}`;
+  res.json({ url });
 });
 
 router.get("/offerwall/adtowall-url", (req: Request, res: Response) => {
@@ -365,6 +383,101 @@ router.get("/postback/adtowall", async (req: Request, res: Response) => {
     res.json({ success: true, message: "Conversion credited" });
   } catch (err) {
     logger.error({ err, user_id, transaction_id }, "AdTowall postback error");
+    res.status(500).json({ success: false, message: "Internal error" });
+  }
+});
+
+router.get("/postback/zadfly", async (req: Request, res: Response) => {
+  const {
+    user_id,
+    payout,
+    revenue,
+    offer_name,
+    transaction_id,
+    TXID,
+  } = req.query as Record<string, string>;
+
+  const resolvedUserId = user_id;
+  const resolvedPayout = payout ?? revenue;
+  const resolvedTxId = transaction_id ?? TXID;
+
+  if (!resolvedUserId || !resolvedTxId || !resolvedPayout) {
+    res.status(400).json({ success: false, message: "Missing required parameters" });
+    return;
+  }
+
+  const rawPayout = parseFloat(resolvedPayout);
+  if (isNaN(rawPayout) || rawPayout <= 0) {
+    res.status(400).json({ success: false, message: "Invalid payout amount" });
+    return;
+  }
+
+  const [rateRow] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates = (rateRow?.value ?? {}) as Record<string, number>;
+  const rate = typeof rates["zadfly"] === "number" ? rates["zadfly"] : 100;
+  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
+
+  const clickId = `zf_${resolvedTxId}`;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: conversionsTable.id })
+        .from(conversionsTable)
+        .where(eq(conversionsTable.clickId, clickId));
+
+      if (existing) return { duplicate: true };
+
+      const [profile] = await tx
+        .select({ userId: userProfilesTable.userId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, resolvedUserId));
+
+      if (!profile) return { notFound: true };
+
+      await tx.insert(conversionsTable).values({
+        clickId,
+        userId: resolvedUserId,
+        offerId: null,
+        amount: String(payoutAmount),
+        status: "completed",
+        postbackData: { source: "zadfly", offer_name, transaction_id: resolvedTxId },
+      }).onConflictDoNothing();
+
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, resolvedUserId));
+
+      await tx.insert(notificationsTable).values({
+        userId: resolvedUserId,
+        title: "Offer Completed!",
+        message: `You earned $${payoutAmount.toFixed(2)} from "${offer_name ?? "a Zadfly offer"}"`,
+        type: "success",
+      });
+
+      return { success: true, payoutAmount };
+    });
+
+    if ("duplicate" in result && result.duplicate) {
+      res.json({ success: false, message: "Duplicate conversion" });
+      return;
+    }
+    if ("notFound" in result && result.notFound) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+
+    logger.info({ user_id: resolvedUserId, payoutAmount, transaction_id: resolvedTxId }, "Zadfly conversion credited");
+    res.json({ success: true, message: "Conversion credited" });
+  } catch (err) {
+    logger.error({ err, user_id: resolvedUserId, transaction_id: resolvedTxId }, "Zadfly postback error");
     res.status(500).json({ success: false, message: "Internal error" });
   }
 });

@@ -38,11 +38,19 @@ const OFFERWALLS: Offerwall[] = [
     color: "#f97316",
     glow: "rgba(249,115,22,0.35)",
   },
+  {
+    id: "zadfly",
+    name: "Zadfly",
+    description: "Play. Earn. Fly. — high-reward offerwall",
+    icon: <Zap size={22} />,
+    color: "#f59e0b",
+    glow: "rgba(245,158,11,0.35)",
+  },
 ];
 
 export default function AdminOfferwallRates() {
-  const [rates, setRates] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100 });
-  const [draft, setDraft] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100 });
+  const [rates, setRates] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100, zadfly: 100 });
+  const [draft, setDraft] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100, zadfly: 100 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);

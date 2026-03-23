@@ -12,8 +12,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useOfferwallOpen } from "@/contexts/OfferwallContext";
 import playtimeLogo from "@assets/logo_white_1774247093763.png";
+import zadflyLogo from "@assets/OfferwallFrameLogo1_1774306306631.png";
 
-type OfferwallStatus = { flexwall: boolean; playtime: boolean; adtowall: boolean };
+type OfferwallStatus = { flexwall: boolean; playtime: boolean; adtowall: boolean; zadfly: boolean };
 
 function useOfferwallStatus() {
   const [status, setStatus] = useState<OfferwallStatus | null>(null);
@@ -21,7 +22,7 @@ function useOfferwallStatus() {
     fetch(`${API_BASE}/offerwall/status`, { credentials: "include" })
       .then(r => r.json())
       .then((d: OfferwallStatus) => setStatus(d))
-      .catch(() => setStatus({ flexwall: false, playtime: false, adtogame: false }));
+      .catch(() => setStatus({ flexwall: false, playtime: false, adtowall: false, zadfly: false }));
   }, []);
   return status;
 }
@@ -595,6 +596,29 @@ function buildPartners(): OfferwallPartner[] {
       setupUrl: "https://flexwall.io",
       envKey: "FLEXWALL_API_KEY",
       statusKey: "flexwall" as const,
+    },
+    {
+      id: "zadfly",
+      name: "Zadfly",
+      tagline: "Play. Earn. Fly.",
+      accentColor: "#f59e0b",
+      glowColor: "rgba(245,158,11,0.35)",
+      badgeLabel: "New",
+      badgeBg: "linear-gradient(135deg, #92400e, #f59e0b)",
+      badgeText: "#111",
+      offerCount: "250+",
+      avgPayout: "$4.80",
+      bgPattern: "linear-gradient(145deg, #0d0a00 0%, #1c1400 50%, #0d0a00 100%)",
+      logoNode: (
+        <div className="w-full h-full flex items-center justify-center" style={{ background: "radial-gradient(circle, #1a1200 0%, #0a0800 100%)" }}>
+          <img src={zadflyLogo} alt="Zadfly" className="w-4/5 h-4/5 object-contain" />
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/zadfly-url`,
+      setupUrl: "https://zadfly.com",
+      envKey: "ZADFLY_API_KEY",
+      statusKey: "zadfly" as const,
     },
   ];
 }
