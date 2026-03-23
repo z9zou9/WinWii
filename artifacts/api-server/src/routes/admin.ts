@@ -663,7 +663,7 @@ router.get("/admin/traffic", async (req: Request, res: Response) => {
 // ── Offerwall Rates ──────────────────────────────────────────────────────────
 
 const OFFERWALL_RATE_KEY = "offerwall_rates";
-const DEFAULT_RATES: Record<string, number> = { flexwall: 100, adtogame: 100, playtime: 100 };
+const DEFAULT_RATES: Record<string, number> = { flexwall: 100, adtowall: 100, playtime: 100 };
 
 router.get("/admin/offerwall-rates", async (req: Request, res: Response) => {
   if (!(await requireAdmin(req, res))) return;

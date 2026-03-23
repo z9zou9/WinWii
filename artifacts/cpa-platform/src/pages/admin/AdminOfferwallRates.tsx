@@ -1,6 +1,6 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect } from "react";
-import { Percent, Save, RotateCcw, Zap, Gamepad2 } from "lucide-react";
+import { Percent, Save, RotateCcw, Zap, Gamepad2 } from "lucide-react"; // Gamepad2 used by Playtime
 
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
 
@@ -15,12 +15,12 @@ interface Offerwall {
 
 const OFFERWALLS: Offerwall[] = [
   {
-    id: "adtogame",
-    name: "AdToGame",
-    description: "Game-focused offerwall — play-to-earn offers",
-    icon: <Gamepad2 size={22} />,
-    color: "#a855f7",
-    glow: "rgba(168,85,247,0.35)",
+    id: "adtowall",
+    name: "AdTowall",
+    description: "Top-converting offer network",
+    icon: <Zap size={22} />,
+    color: "#06b6d4",
+    glow: "rgba(6,182,212,0.35)",
   },
   {
     id: "playtime",
@@ -41,8 +41,8 @@ const OFFERWALLS: Offerwall[] = [
 ];
 
 export default function AdminOfferwallRates() {
-  const [rates, setRates] = useState<Record<string, number>>({ flexwall: 100, adtogame: 100, playtime: 100 });
-  const [draft, setDraft] = useState<Record<string, number>>({ flexwall: 100, adtogame: 100, playtime: 100 });
+  const [rates, setRates] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100 });
+  const [draft, setDraft] = useState<Record<string, number>>({ flexwall: 100, adtowall: 100, playtime: 100 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
