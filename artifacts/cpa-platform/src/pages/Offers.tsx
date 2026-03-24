@@ -592,8 +592,8 @@ function buildPartners(): OfferwallPartner[] {
       avgPayout: "$6.50",
       bgPattern: "linear-gradient(145deg, #020f14 0%, #051e26 50%, #020f14 100%)",
       logoNode: (
-        <div className="w-full h-full flex items-center justify-center" style={{ background: "linear-gradient(135deg, #042a35, #073d4d)" }}>
-          <span className="text-2xl font-black tracking-tight" style={{ color: "#06b6d4", textShadow: "0 0 20px rgba(6,182,212,0.6)" }}>AdTowall</span>
+        <div className="w-full h-full flex items-center justify-center bg-white rounded-lg p-1">
+          <img src={`${BASE}adtowall-logo.png`} alt="AdTowall" className="w-full h-full object-contain" />
         </div>
       ),
       embedUrl: undefined,
