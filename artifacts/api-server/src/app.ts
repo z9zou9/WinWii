@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
@@ -79,5 +79,12 @@ app.use(fraudMiddleware);
 app.use(banCheckMiddleware);
 
 app.use("/api", router);
+
+// Global error handler — catches any unhandled errors from routes
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  logger.error({ err, method: req.method, url: req.url }, "Unhandled error");
+  if (res.headersSent) return;
+  res.status(500).json({ error: "Internal server error" });
+});
 
 export default app;

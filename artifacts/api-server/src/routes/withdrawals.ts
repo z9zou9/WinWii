@@ -1,9 +1,10 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, withdrawalsTable, userProfilesTable, notificationsTable } from "@workspace/db";
-import { eq, count, desc, sql } from "drizzle-orm";
+import { eq, count, desc, sql, and, gte } from "drizzle-orm";
 
 const router: IRouter = Router();
 const MIN_WITHDRAWAL = 5;
+const DAILY_LIMIT = 500;
 
 router.get("/withdrawals", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) {
@@ -36,6 +37,23 @@ router.post("/withdrawals", async (req: Request, res: Response) => {
   const parsedAmount = parseFloat(amount);
   if (isNaN(parsedAmount) || parsedAmount < MIN_WITHDRAWAL) {
     res.status(400).json({ error: `Minimum withdrawal amount is $${MIN_WITHDRAWAL}` });
+    return;
+  }
+
+  // Daily withdrawal limit check
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const todayWithdrawals = await db
+    .select({ total: sql<number>`COALESCE(SUM(CAST(${withdrawalsTable.amount} AS NUMERIC)), 0)` })
+    .from(withdrawalsTable)
+    .where(and(
+      eq(withdrawalsTable.userId, userId),
+      gte(withdrawalsTable.createdAt, startOfDay),
+    ));
+  const todayTotal = parseFloat(String(todayWithdrawals[0]?.total ?? 0));
+  if (todayTotal + parsedAmount > DAILY_LIMIT) {
+    const remaining = Math.max(0, DAILY_LIMIT - todayTotal).toFixed(2);
+    res.status(429).json({ error: `Daily withdrawal limit of $${DAILY_LIMIT} reached. Remaining today: $${remaining}` });
     return;
   }
 
