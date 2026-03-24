@@ -1007,8 +1007,95 @@ export default function LandingPage() {
       <ContactSection />
 
       {/* Footer */}
-      <footer className="border-t border-white/06 py-8 text-center text-sm text-muted-foreground">
-        <p>© {new Date().getFullYear()} WinWi. All rights reserved.</p>
+      <footer className="border-t border-white/10 bg-background/80 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-6 pt-14 pb-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
+
+            {/* Brand column */}
+            <div className="md:col-span-1 flex flex-col gap-5">
+              <WinWiLogo size={40} />
+              <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
+                On the way to be the <span className="text-primary font-semibold">#1 platform</span> to earn rewards online. Join thousands of users turning their spare time into real money every day.
+              </p>
+              <div className="flex items-center gap-3 mt-1">
+                {[
+                  { icon: <Twitter className="w-4 h-4" />, href: "#", label: "Twitter" },
+                  { icon: <Send className="w-4 h-4" />, href: "#", label: "Telegram" },
+                  { icon: <Instagram className="w-4 h-4" />, href: "#", label: "Instagram" },
+                  { icon: <Youtube className="w-4 h-4" />, href: "#", label: "YouTube" },
+                ].map(({ icon, href, label }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    aria-label={label}
+                    className="w-9 h-9 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary transition-colors"
+                  >
+                    {icon}
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            {/* Platform links */}
+            <div className="flex flex-col gap-4">
+              <h4 className="text-sm font-bold text-foreground tracking-wide">Platform</h4>
+              {[
+                { label: "Earn", href: "#" },
+                { label: "Withdraw", href: "#" },
+                { label: "Rewards", href: "#" },
+              ].map(({ label, href }) => (
+                <a key={label} href={href} className="text-sm text-muted-foreground hover:text-primary transition-colors">{label}</a>
+              ))}
+            </div>
+
+            {/* Support links */}
+            <div className="flex flex-col gap-4">
+              <h4 className="text-sm font-bold text-foreground tracking-wide">Support</h4>
+              {[
+                { label: "Help Center", href: "#" },
+                { label: "Contact Support", href: "#contact" },
+              ].map(({ label, href }) => (
+                <a key={label} href={href} className="text-sm text-muted-foreground hover:text-primary transition-colors">{label}</a>
+              ))}
+            </div>
+
+            {/* Newsletter */}
+            <div className="flex flex-col gap-4">
+              <h4 className="text-sm font-bold text-foreground tracking-wide">Stay Updated</h4>
+              <p className="text-sm text-muted-foreground leading-relaxed">Subscribe to get the latest earning tips.</p>
+              <form
+                onSubmit={(e) => e.preventDefault()}
+                className="flex items-center gap-2 mt-1"
+              >
+                <div className="flex-1 flex items-center gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-2">
+                  <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <input
+                    type="email"
+                    placeholder="Enter your email"
+                    className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none min-w-0"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center shrink-0 hover:bg-primary/90 transition-colors"
+                >
+                  <ArrowRight className="w-4 h-4 text-primary-foreground" />
+                </button>
+              </form>
+            </div>
+
+          </div>
+
+          {/* Bottom bar */}
+          <div className="border-t border-white/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
+            <span>© {new Date().getFullYear()} WinWi. All rights reserved.</span>
+            <div className="flex items-center gap-5">
+              {["Privacy Policy", "Terms of Service", "Cookie Policy"].map((item) => (
+                <a key={item} href="#" className="hover:text-primary transition-colors">{item}</a>
+              ))}
+            </div>
+          </div>
+        </div>
       </footer>
     </div>
   );
