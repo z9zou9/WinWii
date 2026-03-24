@@ -190,10 +190,9 @@ function NavHighlight({ targetEl, type }: { targetEl: Element | null; type: "ear
 function TooltipCard({
   rect, step, onNext, onSkip,
 }: { rect: DOMRect | null; step: 1 | 2; onNext: () => void; onSkip: () => void }) {
-  const isDesktop = window.innerWidth >= 1024;
+  const isDesktop = typeof window !== "undefined" && window.innerWidth >= 1024;
 
   let style: React.CSSProperties = {};
-  let arrowClass = "";
 
   if (rect && isDesktop) {
     style = {
@@ -203,18 +202,23 @@ function TooltipCard({
       zIndex: 160,
       width: 280,
     };
-    arrowClass = "left-arrow"; // points left toward element
   } else {
-    // Mobile: float at bottom center
-    style = { position: "fixed", bottom: 100, left: "50%", transform: "translateX(-50%)", zIndex: 160, width: "calc(100% - 32px)", maxWidth: 340 };
+    // Mobile: anchor left & right to avoid any transform conflict
+    style = {
+      position: "fixed",
+      bottom: 110,
+      left: 16,
+      right: 16,
+      zIndex: 160,
+    };
   }
 
   return (
     <motion.div
       style={style}
-      initial={{ opacity: 0, scale: 0.85, x: isDesktop ? -12 : 0, y: isDesktop ? 0 : 12 }}
-      animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-      exit={{ opacity: 0, scale: 0.85 }}
+      initial={{ opacity: 0, scale: 0.88, y: isDesktop ? 0 : 14 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.88 }}
       transition={{ type: "spring", stiffness: 360, damping: 26 }}
     >
       {/* Left arrow (desktop) */}
