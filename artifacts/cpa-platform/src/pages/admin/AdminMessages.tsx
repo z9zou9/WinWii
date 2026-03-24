@@ -24,7 +24,8 @@ function useMessages() {
     try {
       const res = await fetch(`${BASE}/api/admin/messages`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
-      setMessages(await res.json());
+      const data = await res.json();
+      setMessages(Array.isArray(data) ? data : (data.items ?? []));
     } catch {
       setError("Could not load messages.");
     } finally {

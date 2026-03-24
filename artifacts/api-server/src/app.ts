@@ -1,5 +1,6 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
+import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import rateLimit from "express-rate-limit";
@@ -12,6 +13,14 @@ import router from "./routes";
 const app: Express = express();
 
 app.set("trust proxy", 1);
+
+// Security headers
+app.use(
+  helmet({
+    crossOriginEmbedderPolicy: false,
+    contentSecurityPolicy: false,
+  }),
+);
 
 app.use(
   pinoHttp({
@@ -33,7 +42,23 @@ app.use(
   }),
 );
 
-app.use(cors({ credentials: true, origin: true }));
+const ALLOWED_ORIGINS = [
+  "https://winwi.site",
+  /\.winwi\.site$/,
+  /\.replit\.dev$/,
+  /\.replit\.app$/,
+  /\.spock\.replit\.dev$/,
+];
+app.use(cors({
+  credentials: true,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const allowed = ALLOWED_ORIGINS.some((p) =>
+      typeof p === "string" ? p === origin : p.test(origin),
+    );
+    callback(allowed ? null : new Error("Not allowed by CORS"), allowed);
+  },
+}));
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -70,8 +95,18 @@ const generalLimiter = rateLimit({
   message: { success: false, message: "Too many requests" },
 });
 
+// Contact form limiter — prevents spam flooding
+const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many messages sent. Please try again later." },
+});
+
 app.use("/api/postback", postbackLimiter);
 app.use("/api/auth", authLimiter);
+app.use("/api/contact", contactLimiter);
 app.use("/api", generalLimiter);
 
 app.use(authMiddleware);

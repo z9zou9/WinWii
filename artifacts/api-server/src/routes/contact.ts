@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, contactMessagesTable, userProfilesTable } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, count } from "drizzle-orm";
 
 const router: IRouter = Router();
 
@@ -27,17 +27,21 @@ router.post("/contact", async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// GET /api/admin/messages — admin only
+// GET /api/admin/messages — admin only, paginated
 router.get("/admin/messages", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const [profile] = await db.select().from(userProfilesTable).where(eq(userProfilesTable.userId, req.user.id));
   if (!profile?.isAdmin) { res.status(403).json({ error: "Forbidden" }); return; }
 
-  const messages = await db
-    .select()
-    .from(contactMessagesTable)
-    .orderBy(desc(contactMessagesTable.createdAt));
-  res.json(messages);
+  const page = Math.max(1, parseInt(String(req.query.page ?? "1")));
+  const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? "50"))));
+  const offset = (page - 1) * limit;
+
+  const [messages, [{ value: total }]] = await Promise.all([
+    db.select().from(contactMessagesTable).orderBy(desc(contactMessagesTable.createdAt)).limit(limit).offset(offset),
+    db.select({ value: count() }).from(contactMessagesTable),
+  ]);
+  res.json({ items: messages, total, page, limit });
 });
 
 // PATCH /api/admin/messages/:id/read — mark as read

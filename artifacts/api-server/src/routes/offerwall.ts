@@ -202,18 +202,22 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
   }
 
   // Signature verification using HMAC-SHA1 (Playtime's algorithm)
-  if (secretKey && signature) {
-    // Try common Playtime payload formats — log mismatch but don't reject
-    // (exact format unconfirmed; enforcing would risk blocking real payouts)
+  if (secretKey) {
+    if (!signature) {
+      logger.warn({ user_id, offer_id }, "Playtime postback missing signature — rejecting");
+      res.status(403).json({ success: false, message: "Missing signature" });
+      return;
+    }
     const payloadA = `${user_id}${offer_id}${payout ?? amount}`;
     const payloadB = `${offer_id}${user_id}${payout ?? amount}`;
     const hashA = createHmac("sha1", secretKey).update(payloadA).digest("hex");
     const hashB = createHmac("sha1", secretKey).update(payloadB).digest("hex");
     if (signature !== hashA && signature !== hashB) {
-      logger.warn({ user_id, offer_id, signature, hashA }, "Playtime postback signature mismatch");
-    } else {
-      logger.info({ user_id, offer_id }, "Playtime postback signature verified");
+      logger.warn({ user_id, offer_id, signature }, "Playtime postback signature invalid — rejecting");
+      res.status(403).json({ success: false, message: "Invalid signature" });
+      return;
     }
+    logger.info({ user_id, offer_id }, "Playtime postback signature verified");
   }
 
   const rawPayout = parseFloat(payout ?? amount ?? "0");

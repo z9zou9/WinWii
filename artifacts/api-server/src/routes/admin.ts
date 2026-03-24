@@ -40,6 +40,10 @@ router.get("/admin/stats", async (req: Request, res: Response) => {
   if (!(await requireAdmin(req, res))) return;
 
   const [totalUsersResult] = await db.select({ value: count() }).from(usersTable);
+  const [activeUsersResult] = await db
+    .select({ value: count() })
+    .from(userProfilesTable)
+    .where(eq(userProfilesTable.status, "active"));
   const [totalOffersResult] = await db.select({ value: count() }).from(offersTable);
   const [totalConversionsResult] = await db.select({ value: count() }).from(conversionsTable).where(eq(conversionsTable.status, "completed"));
   const [pendingWithdrawalsResult] = await db.select({ value: count() }).from(withdrawalsTable).where(eq(withdrawalsTable.status, "pending"));
@@ -54,7 +58,7 @@ router.get("/admin/stats", async (req: Request, res: Response) => {
 
   res.json({
     totalUsers: totalUsersResult.value,
-    activeUsers: totalUsersResult.value,
+    activeUsers: activeUsersResult.value,
     totalOffers: totalOffersResult.value,
     totalConversions: totalConversionsResult.value,
     totalRevenue,
@@ -142,6 +146,11 @@ router.put("/admin/users/:userId/status", async (req: Request, res: Response) =>
 
   const userId = String(req.params.userId);
   const { status } = req.body;
+
+  if (userId === adminUser.id) {
+    res.status(400).json({ error: "You cannot change your own account status" });
+    return;
+  }
 
   const validStatuses = ["active", "warned", "banned"];
   if (!validStatuses.includes(status)) {
