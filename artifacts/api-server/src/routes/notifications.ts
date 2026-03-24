@@ -17,18 +17,17 @@ router.get("/notifications", async (req: Request, res: Response) => {
     conditions.push(eq(notificationsTable.isRead, false));
   }
 
-  const items = await db
-    .select()
-    .from(notificationsTable)
-    .where(and(...conditions))
-    .orderBy(desc(notificationsTable.createdAt));
+  const page = Math.max(1, parseInt(String(req.query.page ?? "1")));
+  const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? "30"))));
+  const offset = (page - 1) * limit;
 
-  const [{ value: unreadCount }] = await db
-    .select({ value: count() })
-    .from(notificationsTable)
-    .where(and(eq(notificationsTable.userId, userId), eq(notificationsTable.isRead, false)));
+  const [items, [{ value: total }], [{ value: unreadCount }]] = await Promise.all([
+    db.select().from(notificationsTable).where(and(...conditions)).orderBy(desc(notificationsTable.createdAt)).limit(limit).offset(offset),
+    db.select({ value: count() }).from(notificationsTable).where(and(...conditions)),
+    db.select({ value: count() }).from(notificationsTable).where(and(eq(notificationsTable.userId, userId), eq(notificationsTable.isRead, false))),
+  ]);
 
-  res.json({ items, unreadCount });
+  res.json({ items, total, page, limit, unreadCount });
 });
 
 router.put("/notifications/:notificationId/read", async (req: Request, res: Response) => {

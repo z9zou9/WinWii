@@ -72,7 +72,7 @@ router.post("/offers/:offerId/click", async (req: Request, res: Response) => {
 
   await db
     .update(offersTable)
-    .set({ totalClicks: (offer.totalClicks ?? 0) + 1 })
+    .set({ totalClicks: sql`${offersTable.totalClicks} + 1` })
     .where(eq(offersTable.id, offerId));
 
   await db

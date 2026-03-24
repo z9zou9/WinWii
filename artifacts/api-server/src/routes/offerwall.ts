@@ -495,7 +495,11 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
 
 // ── Dynamic / custom networks ────────────────────────────────────────────────
 
-router.get("/offerwall/networks", async (_req: Request, res: Response) => {
+router.get("/offerwall/networks", async (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
   const networks = await db
     .select({
       id: offerwallNetworksTable.id,
@@ -585,11 +589,12 @@ router.get("/postback/custom/:key", async (req: Request, res: Response) => {
       if (existing) return { duplicate: true };
 
       const [profile] = await tx
-        .select({ userId: userProfilesTable.userId })
+        .select({ userId: userProfilesTable.userId, status: userProfilesTable.status })
         .from(userProfilesTable)
         .where(eq(userProfilesTable.userId, user_id));
 
       if (!profile) return { notFound: true };
+      if (profile.status === "banned") return { banned: true };
 
       await tx.insert(conversionsTable).values({
         clickId,
@@ -597,7 +602,7 @@ router.get("/postback/custom/:key", async (req: Request, res: Response) => {
         offerId: null,
         amount: String(payoutAmount),
         status: "completed",
-        postbackData: { source: key, txid, ...raw },
+        postbackData: { source: key, txid, payout, user_id },
       }).onConflictDoNothing();
 
       await tx.update(userProfilesTable).set({
@@ -623,6 +628,11 @@ router.get("/postback/custom/:key", async (req: Request, res: Response) => {
       res.status(404).json({ success: false, message: "User not found" });
       return;
     }
+    if ("banned" in result && result.banned) {
+      logger.warn({ user_id, key }, "Postback rejected — user is banned");
+      res.json({ success: true, message: "Processed" });
+      return;
+    }
 
     logger.info({ user_id, payoutAmount, txid, key }, "Custom network conversion credited");
     res.json({ success: true, message: "Conversion credited" });
@@ -632,101 +642,8 @@ router.get("/postback/custom/:key", async (req: Request, res: Response) => {
   }
 });
 
-router.get("/postback/adtogame", async (req: Request, res: Response) => {
-  const {
-    user_id,
-    payout_usd,
-    transaction_id,
-    offer_id: atgOfferId,
-    offer_name,
-    conversion_id,
-    geo,
-  } = req.query as Record<string, string>;
-
-  if (!user_id || !transaction_id || !payout_usd) {
-    res.status(400).json({ success: false, message: "Missing required parameters" });
-    return;
-  }
-
-  const rawPayout = parseFloat(payout_usd);
-  if (isNaN(rawPayout) || rawPayout <= 0) {
-    res.status(400).json({ success: false, message: "Invalid payout amount" });
-    return;
-  }
-
-  const [rateRow] = await db
-    .select()
-    .from(platformSettingsTable)
-    .where(eq(platformSettingsTable.key, "offerwall_rates"));
-  const rates = (rateRow?.value ?? {}) as Record<string, number>;
-  const rate = typeof rates["adtogame"] === "number" ? rates["adtogame"] : 100;
-  const payoutAmount = parseFloat((rawPayout * rate / 100).toFixed(4));
-
-  const clickId = `atg_${transaction_id}`;
-
-  try {
-    const result = await db.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ id: conversionsTable.id })
-        .from(conversionsTable)
-        .where(eq(conversionsTable.clickId, clickId));
-
-      if (existing) {
-        return { duplicate: true };
-      }
-
-      const [profile] = await tx
-        .select({ userId: userProfilesTable.userId })
-        .from(userProfilesTable)
-        .where(eq(userProfilesTable.userId, user_id));
-
-      if (!profile) {
-        return { notFound: true };
-      }
-
-      await tx.insert(conversionsTable).values({
-        clickId,
-        userId: user_id,
-        offerId: null,
-        amount: String(payoutAmount),
-        status: "completed",
-        postbackData: { source: "adtogame", offer_name, offer_id: atgOfferId, transaction_id, conversion_id, geo },
-      }).onConflictDoNothing();
-
-      await tx
-        .update(userProfilesTable)
-        .set({
-          balance: sql`${userProfilesTable.balance} + ${payoutAmount}`,
-          totalEarned: sql`${userProfilesTable.totalEarned} + ${payoutAmount}`,
-        })
-        .where(eq(userProfilesTable.userId, user_id));
-
-      await tx.insert(notificationsTable).values({
-        userId: user_id,
-        title: "Offer Completed!",
-        message: `You earned $${payoutAmount.toFixed(2)} from "${offer_name ?? "an AdTogame offer"}"`,
-        type: "success",
-      });
-
-      return { success: true, payoutAmount };
-    });
-
-    if ("duplicate" in result && result.duplicate) {
-      res.json({ success: false, message: "Duplicate conversion" });
-      return;
-    }
-
-    if ("notFound" in result && result.notFound) {
-      res.status(404).json({ success: false, message: "User not found" });
-      return;
-    }
-
-    logger.info({ user_id, payoutAmount, transaction_id, offer_name, geo }, "AdTogame conversion credited");
-    res.json({ success: true, message: "Conversion credited" });
-  } catch (err) {
-    logger.error({ err, user_id, transaction_id }, "AdTogame postback error");
-    res.status(500).json({ success: false, message: "Internal error" });
-  }
+router.get("/postback/adtogame", (_req: Request, res: Response) => {
+  res.status(410).json({ success: false, message: "This network is no longer supported" });
 });
 
 export default router;

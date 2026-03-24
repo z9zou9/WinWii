@@ -63,6 +63,10 @@ router.post("/auth/register", async (req: Request, res: Response) => {
   }
 
   const emailLower = email.toLowerCase().trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailLower)) {
+    res.status(400).json({ error: "Please provide a valid email address" });
+    return;
+  }
 
   const [existing] = await db
     .select({ id: usersTable.id })
