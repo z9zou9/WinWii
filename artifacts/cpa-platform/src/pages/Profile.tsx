@@ -7,6 +7,8 @@ import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 
+const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
+
 export default function Profile() {
   const { data: profile, isLoading } = useGetMyProfile();
   const { data: activity, isLoading: activityLoading } = useGetMyActivity({ limit: 20 });
@@ -40,7 +42,7 @@ export default function Profile() {
     if (newPassword.length < 6) { setPwError("Password must be at least 6 characters"); return; }
     setPwLoading(true);
     try {
-      const res = await fetch("/api/users/me/password", {
+      const res = await fetch(`/${API_BASE}/users/me/password`.replace(/\/+/g, "/"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),

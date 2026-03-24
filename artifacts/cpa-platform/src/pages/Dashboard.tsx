@@ -7,7 +7,7 @@ import { Link } from "wouter";
 import { motion, useAnimationControls } from "framer-motion";
 
 export default function Dashboard() {
-  const { data: balance, isLoading: balanceLoading, refetch: refetchBalance, isFetching: balanceFetching } = useGetMyBalance();
+  const { data: balance, isLoading: balanceLoading, refetch: refetchBalance, isFetching: balanceFetching } = useGetMyBalance({ query: { refetchInterval: 30000 } });
   const { data: activity, isLoading: activityLoading } = useGetMyActivity({ limit: 5 });
   const { data: offers, isLoading: offersLoading } = useListOffers({ limit: 3 });
   const spinControls = useAnimationControls();

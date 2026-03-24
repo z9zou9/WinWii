@@ -1,5 +1,5 @@
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Mail, MailOpen, Trash2, RefreshCw, MessageSquare } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -42,18 +42,14 @@ function useMessages() {
     setMessages(m => m.filter(msg => msg.id !== id));
   }
 
+  useEffect(() => { load(); }, []);
+
   return { messages, loading, error, load, markRead, remove };
 }
 
 export default function AdminMessages() {
   const { messages, loading, error, load, markRead, remove } = useMessages();
-  const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<Message | null>(null);
-
-  function handleLoad() {
-    setLoaded(true);
-    load();
-  }
 
   const unread = messages.filter(m => !m.isRead).length;
 
@@ -82,13 +78,13 @@ export default function AdminMessages() {
             </p>
           </div>
           <motion.button
-            onClick={handleLoad}
+            onClick={load}
             disabled={loading}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-primary-foreground"
             whileTap={{ scale: 0.95 }}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            {loaded ? "Refresh" : "Load Messages"}
+            Refresh
           </motion.button>
         </div>
 
@@ -96,14 +92,6 @@ export default function AdminMessages() {
         {error && (
           <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-sm">
             {error}
-          </div>
-        )}
-
-        {/* Not loaded yet */}
-        {!loaded && !error && (
-          <div className="flex flex-col items-center justify-center py-24 text-center text-muted-foreground">
-            <MessageSquare className="w-12 h-12 mb-4 opacity-30" />
-            <p className="font-medium">Click "Load Messages" to fetch contact form submissions.</p>
           </div>
         )}
 
@@ -117,7 +105,7 @@ export default function AdminMessages() {
         )}
 
         {/* Empty */}
-        {loaded && !loading && messages.length === 0 && (
+        {!loading && messages.length === 0 && (
           <div className="flex flex-col items-center justify-center py-24 text-center text-muted-foreground">
             <MailOpen className="w-12 h-12 mb-4 opacity-30" />
             <p className="font-medium">No messages yet.</p>
@@ -126,7 +114,7 @@ export default function AdminMessages() {
         )}
 
         {/* Two-panel layout */}
-        {loaded && !loading && messages.length > 0 && (
+        {!loading && messages.length > 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 h-[640px]">
             {/* List */}
             <div className="lg:col-span-2 overflow-y-auto rounded-2xl border border-border bg-card/40 divide-y divide-border/50">
