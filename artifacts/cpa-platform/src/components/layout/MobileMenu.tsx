@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Home, Gift, CreditCard, User, Activity, X } from "lucide-react";
+import {
+  Home, Gift, CreditCard, User, Activity, X,
+  LineChart, Users, Briefcase, ListOrdered, ShieldAlert,
+  BarChart3, MessageSquare, ScrollText, Percent, Globe,
+} from "lucide-react";
+import { useAuth } from "@workspace/replit-auth-web";
 
 interface MobileMenuProps {
   open: boolean;
@@ -70,6 +75,20 @@ const NAV_ITEMS = [
   },
 ];
 
+const ADMIN_ITEMS = [
+  { label: "Overview",        href: "/admin",                  icon: LineChart    },
+  { label: "Users",           href: "/admin/users",            icon: Users        },
+  { label: "Offers",          href: "/admin/offers",           icon: Briefcase    },
+  { label: "Withdrawals",     href: "/admin/withdrawals",      icon: ListOrdered  },
+  { label: "Conversions",     href: "/admin/conversions",      icon: Activity     },
+  { label: "Fraud Monitor",   href: "/admin/fraud",            icon: ShieldAlert  },
+  { label: "Traffic",         href: "/admin/traffic",          icon: BarChart3    },
+  { label: "Messages",        href: "/admin/messages",         icon: MessageSquare},
+  { label: "System Logs",     href: "/admin/logs",             icon: ScrollText   },
+  { label: "Offerwall Rates", href: "/admin/offerwall-rates",  icon: Percent      },
+  { label: "Networks",        href: "/admin/networks",         icon: Globe        },
+];
+
 function Particle({ color, index }: { color: string; index: number }) {
   const size = 3 + (index % 3);
   const duration = 2 + (index * 0.4) % 2;
@@ -97,6 +116,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
   const [location] = useLocation();
   const [visible, setVisible] = useState(false);
   const [animating, setAnimating] = useState(false);
+  const { user } = useAuth();
 
   useEffect(() => {
     if (open) {
@@ -164,8 +184,9 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
 
       {/* Panel */}
       <div
-        className="menu-panel fixed top-14 left-3 right-3 z-50 lg:hidden rounded-3xl overflow-hidden"
+        className="menu-panel fixed top-14 left-3 right-3 z-50 lg:hidden rounded-3xl overflow-hidden overflow-y-auto"
         style={{
+          maxHeight: "calc(100vh - 80px)",
           background: "rgba(13,17,30,0.92)",
           backdropFilter: "blur(24px)",
           WebkitBackdropFilter: "blur(24px)",
@@ -285,7 +306,42 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
           })}
         </div>
 
-        {/* Bottom padding */}
+        {/* Admin Section */}
+        {user?.isAdmin && (
+          <div className="px-3 pb-3">
+            <div className="flex items-center gap-2 px-2 py-2 mb-2">
+              <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+              <span className="text-[10px] font-bold text-red-400/70 uppercase tracking-widest">Admin Panel</span>
+            </div>
+            <div className="flex flex-col gap-1">
+              {ADMIN_ITEMS.map((item) => {
+                const isActive =
+                  location === item.href ||
+                  (item.href !== "/admin" && location.startsWith(item.href));
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onClose}
+                    className="flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all active:scale-[0.97]"
+                    style={{
+                      background: isActive ? "rgba(239,68,68,0.12)" : "rgba(255,255,255,0.03)",
+                      border: isActive ? "1px solid rgba(239,68,68,0.3)" : "1px solid rgba(255,255,255,0.04)",
+                      color: isActive ? "#f87171" : "rgba(255,255,255,0.6)",
+                    }}
+                  >
+                    <item.icon className="w-4 h-4 shrink-0" style={{ color: isActive ? "#f87171" : "rgba(255,255,255,0.4)" }} />
+                    <span className="text-sm font-medium">{item.label}</span>
+                    {isActive && (
+                      <div className="ml-auto w-1.5 h-5 rounded-full bg-red-400" style={{ boxShadow: "0 0 8px rgba(239,68,68,0.6)" }} />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="h-2" />
       </div>
     </>
