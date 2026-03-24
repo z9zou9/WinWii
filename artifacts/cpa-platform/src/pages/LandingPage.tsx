@@ -1020,7 +1020,7 @@ export default function LandingPage() {
               <div className="flex items-center gap-3 mt-1">
                 {[
                   { icon: <Twitter className="w-4 h-4" />, href: "#", label: "Twitter" },
-                  { icon: <Send className="w-4 h-4" />, href: "#", label: "Telegram" },
+                  { icon: <Send className="w-4 h-4" />, href: "https://t.me/winwi2025", label: "Telegram" },
                   { icon: <Instagram className="w-4 h-4" />, href: "#", label: "Instagram" },
                   { icon: <Youtube className="w-4 h-4" />, href: "#", label: "YouTube" },
                 ].map(({ icon, href, label }) => (
